@@ -1,0 +1,83 @@
+// Subconjunto real de la planilla (copiado de la lectura del Sheet) para pruebas locales.
+const c = (v, link) => ({ v, link: link || null });
+const R = arr => arr.map(x => (x == null ? undefined : (typeof x === 'object' ? x : c(String(x)))));
+const bib = [
+  ['Ejercicio', 'Zona Principal', 'Zonas Secundarias', 'Patrón de Movimiento', 'Músculos Principales', 'Equipamiento Requerido', 'Enlace Multimedia'],
+  ['Thruster', 'Tren inferior', 'Tren superior / Hombros', 'Sentadilla + Empuje vertical', 'Cuádriceps, glúteos, deltoides', 'Mancuernas / Barra', 'Sin enlace registrado'],
+  ['Sit-up', 'Zona media', 'Flexores de cadera', 'Flexión de tronco', 'Recto abdominal, transverso', 'Peso corporal', 'Sin enlace registrado'],
+  ['Dominadas en TRX', 'Tren superior', 'Zona media / Bíceps', 'Tracción horizontal inclinada', 'Dorsal ancho, romboides, bíceps', 'TRX', 'Sin enlace registrado'],
+  ['Despegues (Deadlift)', 'Tren inferior', 'Cadena posterior / Espalda', 'Bisagra de cadera', 'Isquiotibiales, glúteos, erectores', 'Barra / Mancuernas', 'Sin enlace registrado'],
+  ['Push up', 'Tren superior', 'Zona media / Tríceps', 'Empuje horizontal', 'Pectoral mayor, tríceps, deltoides', 'Peso corporal', 'Sin enlace registrado'],
+  ['Plank Shoulder Taps', 'Zona media', 'Estabilidad escapular', 'Anti-rotación estricta', 'Transverso, oblicuos, deltoides', 'Peso corporal', 'Sin enlace registrado'],
+  ['Remo con Barra / Mancuerna', 'Tren superior', 'Bíceps, espalda baja', 'Tracción horizontal profunda', 'Dorsal ancho, romboides, trapecio', 'Barra / Mancuernas', 'Sin enlace registrado'],
+  ['Sentadilla con Barra / Mancuernas', 'Tren inferior', 'Zona media / Erectores', 'Dominante de rodilla bilateral', 'Cuádriceps, glúteo mayor', 'Barra / Mancuernas', 'Sin enlace registrado'],
+  ['Peso Muerto Rumano (RDL)', 'Tren inferior', 'Glúteos & Zona lumbar', 'Bisagra de cadera con elongación excéntrica', 'Isquiotibiales, glúteos, lumbares', 'Barra / Mancuernas', 'Sin enlace registrado'],
+  ['Dead Bug controlado', 'Zona media', 'Flexores de cadera', 'Anti-extensión y disociación coordinada', 'Transverso abdominal, oblicuos', 'Colchoneta', 'Sin enlace registrado'],
+  ['Hollow Rock / Hold', 'Zona media', 'Flexores cadera', 'Anti-extensión isométrica estricta', 'Recto anterior, transverso', 'Peso corporal', 'Sin enlace registrado'],
+  ['Press Militar con Mancuernas', 'Tren superior', 'Zona media / Core', 'Empuje vertical estricto', 'Deltoides anterior/medio, tríceps', 'Mancuernas', 'https://youtu.be/ejemplo'],
+  ['Mountain Climbers', 'Zona media', 'Tren inferior / Cardio', 'Anti-extensión dinámica', 'Recto abdominal, flexores cadera', 'Peso corporal', 'Sin enlace registrado'],
+  ['Media Burpees', 'Cardio / MetCon', 'Full Body', 'Potencia metabólica / Pliometría', 'Full body, tren inferior, core', 'Peso corporal', 'Sin enlace registrado'],
+  ['Estocadas Caminando con Mancuernas', 'Tren inferior', 'Glúteos & Core balance', 'Dominante de rodilla dinámico unilateral', 'Cuádriceps, glúteo mayor, aductores', 'Mancuernas', 'Sin enlace registrado'],
+];
+const pl = [
+  ['Objetivo', 'Bloque', 'Orden Bloque', 'Ejercicio', 'Zona Biomecánica', 'Series Sugeridas', 'Reps o Tiempo Sugerido', 'Descanso Seg Sugerido', 'Criterio', 'Nivel Adecuado', 'Equipamiento Requerido'],
+  ['Acondicionamiento full body / apoyo al descenso de grasa', 'Bloque 1', '1', 'Sentadilla con Barra / Mancuernas', 'Tren inferior', '4', '12 reps', '45', 'Tren inferior primero', 'Todos los niveles', 'Barra / Mancuernas'],
+  ['Acondicionamiento full body / apoyo al descenso de grasa', 'Bloque 1', '3', 'Remo con Barra / Mancuerna', 'Tren superior', '4', '10 reps', '60', 'Tracción', 'Todos los niveles', 'Barra / Mancuernas'],
+  ['Acondicionamiento full body / apoyo al descenso de grasa', 'Bloque 1', '2', 'Plank Shoulder Taps', 'Zona media', '4', '20 reps', '30', 'Zona media', 'Todos los niveles', 'Peso corporal'],
+  ['Acondicionamiento full body / apoyo al descenso de grasa', 'Bloque 2', '1', 'Peso Muerto Rumano (RDL)', 'Tren inferior', '4', '10 reps', '45', 'Cadena posterior', 'Todos los niveles', 'Barra / Mancuernas'],
+  ['Acondicionamiento full body / apoyo al descenso de grasa', 'Bloque 2', '2', 'Hollow Rock / Hold', 'Zona media', '4', '30 seg', '30', 'Isometría', 'Todos los niveles', 'Peso corporal'],
+  ['Fuerza', 'Bloque 1', '1', 'Despegues (Deadlift)', 'Tren inferior', '5', '5 reps', '150', 'Neural primero', 'Intermedio / Avanzado', 'Barra / Mancuernas'],
+  ['Fuerza', 'Bloque 1', '2', 'Press Militar con Mancuernas', 'Tren superior', '5', '5 reps', '120', 'Empuje vertical', 'Intermedio / Avanzado', 'Mancuernas'],
+];
+const pe = [
+  ['', '☰ MENÚ'], ['', '⚡ PLANILLA DE ENTRENAMIENTO FUNCIONAL • CIRCUITO AMRAP'], ['', 'TIEMPO TOTAL'], ['', '45 min'], [],
+  ['', 'Bloque', 'Tiempo Límite', 'Vueltas Obj.', 'Ejercicio', 'Reps', 'Zona Corporal', 'Vueltas Realizadas', 'Estado', 'Observaciones'],
+  ['', 'AMRAP 1', '8 min', '4', 'Thruster', '10', 'Piernas & Hombros', '3', 'TRUE', 'Ritmo constante y fluido'],
+  ['', 'AMRAP 1', '8 min', '4', 'Sit-up', '10', 'Core / Abdominales', '3', 'TRUE', 'Subida controlada'],
+  ['', 'AMRAP 1', '8 min', '4', 'Dominadas en TRX', '10', 'Espalda / Tracción', '3', 'TRUE', 'Pecho arriba'],
+  ['', 'Pausa 1', '3 min', '-', 'Pasiva / Hidratación', '-', 'Recuperación', '-', 'TRUE', 'Pausa pasiva: 3 min'],
+  ['', 'AMRAP 2', '8 min', '4', 'Despegues (Deadlift)', '10', 'Cadena Posterior', '', 'TRUE', 'Espalda neutra'],
+  ['', 'AMRAP 2', '8 min', '4', 'Push up', '10', 'Pecho & Tríceps', '', 'TRUE', 'Rango completo'],
+  ['', 'AMRAP 2', '8 min', '4', 'Mountain Climbers', '20', 'Cardio', '', 'TRUE', ''],
+  ['', 'RESUMEN', '45 min total'], [],
+  ['', '🧘 RUTINA JUEVES • MOVILIDAD ARTICULAR & RECUPERACIÓN ACTIVA', '', '', '', '', '', '', '🔝 Volver al Menú'], ['', 'TIEMPO TOTAL'], ['', '35 min'], [],
+  ['', 'Bloque', 'Tiempo Límite', 'Vueltas Obj.', 'Ejercicio', 'Reps', 'Zona Corporal', 'Vueltas Realizadas', 'Estado', 'Observaciones'],
+  ['', 'AMRAP 1', '7 min', '3', 'Dead Bug controlado', '12 reps', 'Core Profundo', '', 'FALSE', 'Lumbar pegada'],
+  ['', 'AMRAP 1', '7 min', '3', 'Postura del Niño (Child\'s Pose)', '60 seg', 'Espalda', '', 'FALSE', 'Brazos largos'],
+  ['', 'RESUMEN'], [],
+  ['', 'Bloque', 'Orden', 'Ejercicio Sugerido'], ['', 'Bloque 1', '1', 'Sentadilla con Barra / Mancuernas'],
+];
+const yoga = [[], [], [], [], [c('https://www.tummee.com/yoga-sequences#', 'https://www.tummee.com/yoga-sequences#')], [], ['', '', 'POSTURAS'], ['', '', '', '', '', '', 'FALSE', 'TRACCION'],
+  ['', '', 'Postura del arbol'],
+  ['', '', c('ANGULO LATERAL EXTENDIDO', 'https://drive.google.com/file/d/1Niol7bm7prb_74OFkI2cVUmQNhn01U_E/view?usp=sharing'), '', 'TRACCION', '1', 'TRUE', 'EL ANGULO LATERAL EXTENDIDO'],
+  ['', '', c('POSTURA DEL GUERRERO 2', 'https://youtu.be/aEQVYMb9P6U')],
+  ['', '', 'P. GUERRERO 2'],
+  ['', '', 'POSTURA COBRA'],
+  ['', '', 'P.  DEL NIÑO'],
+];
+const pfd = [[], [], ['Plenitud Fisica Dia 1 D. Rodilla-D. Cadera 60´'], [],
+  ['S1', 'S2', 'S3', 'S4', 'S5', '1- Entrada en Calor 5´ M.A.D.'],
+  ['FALSE', 'TRUE', 'FALSE', 'FALSE', 'FALSE', 'yoga postura de perro boca abajo', 'POSTURA DE LA GUIRNALDA', c('P. DEL CORREDOR', 'https://drive.google.com/file/d/X/view')],
+  ['2-Gimnasia Deportiva 5´ Amrap'],
+  ['S1', 'S2', 'S3', 'S4', 'S5', 'Squat - roll - squat', '5x5 Pistol Squat Mobility – Rodilla y Tobillo', '7-10 No-Hands Stand Up'],
+  ['3-Core 5´ Amrap'],
+  ['S1', 'S2', 'S3', 'S4', 'S5', '10 Planchas con 3 Apoyos', '10 SIDE PLANK LEG LIFT', '10 SIDE PLANK KNEE TUCK 10 EACH SIDE1', '10 PLANK STEP OVER 10 REPS'],
+  ['', '', '', '', '', '4-Bloque de Fuerza 10´', '', '', '5-Bloque de Potencia 10´'],
+  ['S1', 'S2', 'S3', 'S4', 'S5', 'Pistols 10 SERIES: 10"x10"', 'Sentadillas Frontal 10 SERIES: 10"x10"', '', 'The Clean 10 SERIES: 10"x10"', 'SNATCH 5 SERIES: 4-4-4-4-4'],
+  ['6-Resistencia Muscular 20´'],
+  ['FALSE', 'FALSE', 'FALSE', 'FALSE', 'FALSE', 'Amrap 5´/Descanso 2´', '', 'Amrap 5´/Descanso 2´'],
+  ['FALSE', 'FALSE', 'FALSE', 'FALSE', 'FALSE', '20 Estocadas ', '10 Peso Muerto Rumano', '10 HipThrust'],
+  ['8-Cardio Intensivo en Bicicleta 30´ (7´ 7X 10"x50")'],
+  ['9-Estiramiento 5´'],
+  ['FALSE', 'FALSE', 'FALSE', 'FALSE', 'FALSE', 'RODILLAS AL PECHO', 'EL BEBE FELIZ', 'GATO VACA'],
+];
+const personal = [['Fecha', 'Ejercicio', 'Carga'], ['2024-10-01', 'Sentadilla', '80']];
+const grids = [
+  { title: 'Biblioteca de ejercicios', rows: bib.map(R) },
+  { title: 'Plantillas por objetivo', rows: pl.map(R) },
+  { title: 'Planilla de Entrenamiento', rows: pe.map(R) },
+  { title: 'YOGA', rows: yoga.map(R) },
+  { title: 'P.F.D.1-D.R.-D.C.', rows: pfd.map(R) },
+  { title: 'Mes 1 OCT 2024 Isma', rows: personal.map(R) },
+];
+module.exports = { grids };

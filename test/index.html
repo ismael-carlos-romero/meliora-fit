@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Meliora Fit</title>
+<meta name="claude:search" content="Meliora Fit es una aplicación en español para armar, realizar y seguir entrenamientos propios desde el celular. Se arma la rutina arrastrando ejercicios de una biblioteca a bloques de series o circuitos AMRAP, con un mapa muscular frontal y posterior que se actualiza en vivo. Durante la sesión registra series, cargas, tiempos y vueltas, guarda el historial y muestra el avance hacia 12 sesiones. Similar a una libreta de gimnasio o un registro de entrenamiento.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/site/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="#inicio" aria-label="Meliora Fit, inicio"><svg viewBox="0 0 32 32" aria-hidden="true"><rect x="3" y="12" width="4" height="8" rx="1.5"/><rect x="7" y="9" width="4" height="14" rx="1.5"/><rect x="11" y="14.5" width="10" height="3" rx="1.5"/><rect x="21" y="9" width="4" height="14" rx="1.5"/><rect x="25" y="12" width="4" height="8" rx="1.5"/></svg><span>Meliora Fit</span></a>
+  <span id="who" class="who"></span>
+</header>
+<main id="main" tabindex="-1"><section class="band loading"><p>Cargando Meliora Fit…</p></section></main>
+<nav class="tabs" id="tabs" aria-label="Secciones">
+  <a href="#inicio" data-tab="inicio"><svg viewBox="0 0 24 24"><path d="M3 11 12 4l9 7v9h-6v-6H9v6H3z"/></svg>Inicio</a>
+  <a href="#armar" data-tab="armar"><svg viewBox="0 0 24 24"><path d="M4 5h16v3H4zm0 5.5h10v3H4zM4 16h16v3H4zM17 9.5h3v5h-3z"/></svg>Armar</a>
+  <a href="#entrenar" data-tab="entrenar"><svg viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>Entrenar</a>
+  <a href="#agenda" data-tab="agenda"><svg viewBox="0 0 24 24"><path d="M7 2h2v2h6V2h2v2h3v17H4V4h3zm-1 7v10h12V9zm2 2h3v3H8z"/></svg>Agenda</a>
+  <a href="#reloj" data-tab="reloj"><svg viewBox="0 0 24 24"><path d="M9 1h6v2H9zm3 4a8 8 0 1 1 0 16 8 8 0 0 1 0-16zm0 2.5a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11zM11 9h2v4.5h-2z"/></svg>Reloj</a>
+  <a href="#historial" data-tab="historial"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 9 9h-2.5A6.5 6.5 0 1 1 12 5.5zM11 7h2v5.2l3.5 2.1-1 1.7L11 13.3z"/></svg>Historial</a>
+  <a href="#admin" data-tab="admin" id="tab-admin" hidden><svg viewBox="0 0 24 24"><path d="M4 4h16v4H4zm0 6h16v4H4zm0 6h16v4H4z"/></svg>Catálogo</a>
+</nav>
+<div id="sheet" class="sheet" hidden></div>
+<div id="toast" class="toast" role="status" aria-live="polite"></div>
+<script src="/test/mock-runtime.js"></script><script src="/site/importer.js"></script>
+<script src="/site/muscles.js"></script>
+<script src="/site/app.js"></script>
+</body>
+</html>
