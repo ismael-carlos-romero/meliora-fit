@@ -204,3 +204,14 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .goal{display:flex;gap:10px;align-items:flex-start;padding:12px;border:1.5px solid var(--line);border-radius:12px;cursor:pointer;color:var(--ink);font-size:16px}
 .goal input{width:22px;height:22px;min-height:0;margin-top:2px;accent-color:var(--sig);flex:none}
 .goal span{display:grid}.goal:has(input:checked){border-color:var(--sig);background:var(--sig-soft)}
+/* Descenso de % graso */
+.flgroup{font-size:15px;text-transform:uppercase;letter-spacing:.06em;color:var(--mute);margin:14px 0 8px}
+.flhome p{margin:0}
+.flpre{max-width:640px;margin:0 auto 8px;text-align:center}
+.flpre summary{cursor:pointer;font-weight:600;padding:6px;color:var(--sig)}
+.mesowrap{overflow-x:auto;-webkit-overflow-scrolling:touch;border-radius:12px;border:1px solid var(--line)}
+.meso{min-width:760px;font-size:13px}
+.meso th,.meso td{padding:8px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top}
+.meso thead th{background:var(--floor);color:var(--chalk);font-family:'Barlow Condensed',sans-serif;font-size:15px;letter-spacing:.03em}
+.meso tbody th{position:sticky;left:0;background:var(--panel);font-weight:600}
+.linkish{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:start;text-decoration:underline;text-decoration-color:var(--sig);text-underline-offset:3px;cursor:pointer}

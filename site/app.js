@@ -117,7 +117,7 @@ function onData(kind) {
 }
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  S.view = ['inicio', 'armar', 'entrenar', 'historial', 'admin', 'agenda', 'reloj'].includes(h) ? h : 'inicio';
+  S.view = ['inicio', 'armar', 'entrenar', 'historial', 'admin', 'agenda', 'reloj', 'metodos'].includes(h) ? h : 'inicio';
   if (S.view === 'admin' && !S.canEdit) S.view = 'inicio';
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === S.view));
   closeSheet();
@@ -128,7 +128,7 @@ function render() {
   const main = $('#main');
   if (!S.loadedUser) { main.innerHTML = '<section class="band loading"><p>Cargando tus datos…</p></section>'; return; }
   if (!S.profile) return viewOnboarding(main);
-  ({ inicio: viewHome, armar: viewBuilder, entrenar: viewTrain, historial: viewHistory, admin: viewAdmin, agenda: viewAgenda, reloj: viewClock }[S.view] || viewHome)(main);
+  ({ inicio: viewHome, armar: viewBuilder, entrenar: viewTrain, historial: viewHistory, admin: viewAdmin, agenda: viewAgenda, reloj: viewClock, metodos: viewMethods }[S.view] || viewHome)(main);
 }
 
 /* ---------- Registro (perfil) ---------- */
@@ -171,7 +171,11 @@ function viewHome(main) {
   <section class="band">
     ${act ? `<div class="notice row"><div class="grow"><b>Tenés una sesión sin terminar:</b> ${esc(act.routineName)}, iniciada ${esc(fmtDate(act.startedAt))} a las ${esc(fmtTime(act.startedAt))}.</div><button class="btn go" data-act="resume">Retomar sesión</button><button class="btn" data-act="discard">Descartar</button></div>` : ''}
     <div class="section-h"><h2>Hoy</h2><a class="small" href="#agenda">Ver agenda</a></div>
-    ${today.length ? `<div class="cards">${today.map(it => { const r = S.routines.find(x => x.id === it.routineId); const hecho = doneToday.some(s => s.routineId === it.routineId); return `<article class="card"><b>${esc(it.time || 'Hoy')} · ${esc(routineName(it.routineId))}</b>${it.note ? `<p class="small mute">${esc(it.note)}</p>` : ''}<div class="row" style="margin-top:8px">${hecho ? '<span class="chip" style="color:var(--ok)">Hecho</span>' : r ? `<button class="btn go" data-act="start" data-id="${esc(r.id)}">Comenzar sesión</button>` : ''}</div></article>`; }).join('')}</div>` : '<p class="empty">No hay nada planificado para hoy. Podés organizar tu semana en la <a href="#agenda">agenda</a>.</p>'}
+    ${today.length ? `<div class="cards">${today.map(it => `<article class="card"><b>${esc(it.time || 'Hoy')} · ${esc(itemTitle(it))}</b>${it.note ? `<p class="small mute">${esc(it.note)}</p>` : ''}<div class="row" style="margin-top:8px">${itemBtns(it, doneToday, '')}</div></article>`).join('')}</div>` : '<p class="empty">No hay nada planificado para hoy. Podés organizar tu semana en la <a href="#agenda">agenda</a>.</p>'}
+    ${goal === 'grasa' ? `<div class="section-h"><h2>Tu sistema para descenso de grasa</h2><a class="small" href="#metodos">Ver todo</a></div>
+    <div class="card flhome"><p>Métodos de tu planilla para usar <b>durante</b> el entrenamiento (circuitos, block training, intermitente, ciclo partido) y intervalados <b>post entrenamiento</b> (Gibala, Wingate, Tabata y más), con un plan de 6 meses que podés cargar en la agenda.</p>
+      <div class="chips" style="margin:8px 0">${FL.POST.slice(0, 5).map(m => `<button class="btn sm" data-act="fl-clock" data-id="${m.id}">${esc(m.name)} ${esc(m.detail)}</button>`).join('')}</div>
+      <a class="btn go" href="#metodos">Métodos y plan de 6 meses</a></div>` : ''}
     <div class="section-h"><h2>Mis rutinas</h2><button class="btn sm" data-act="new-draft">Nueva rutina</button></div>
     ${S.routines.length ? `<div class="cards">${S.routines.map(routineCard).join('')}</div>` : '<p class="empty">Todavía no guardaste rutinas. Empezá desde cero o duplicá una plantilla por objetivo.</p>'}
     <div class="section-h"><h2>Recomendadas para ${esc(GOALS[goal].split(' (')[0].toLowerCase())}</h2><span class="small mute">Duplicá una y ajustala a tu gusto</span></div>
@@ -724,7 +728,7 @@ const CLK = {
   mode: 'interval',
   sw: { run: false, start: 0, acc: 0, laps: [] },
   tm: { set: 60, left: 60000, run: false, end: 0 },
-  iv: { name: 'Tabata', work: 20, rest: 10, rounds: 8, prep: 10, run: false, phase: 'idle', round: 0, left: 0, end: 0, lastBeep: -1 }
+  iv: { name: 'Tabata', work: 20, rest: 10, rounds: 8, prep: 10, seq: null, sets: 1, setRest: 0, steps: [], idx: -1, run: false, phase: 'idle', round: 0, left: 0, end: 0, lastBeep: -1 }
 };
 let audio = null;
 function beep(freq = 880, ms = 160) {
@@ -736,7 +740,25 @@ const userPresets = () => ((S.clocks && S.clocks.presets) || []);
 const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
 const fmtSw = ms => { const t = Math.max(0, ms); const m = Math.floor(t / 60000), s = Math.floor(t % 60000 / 1000), c = Math.floor(t % 1000 / 10); return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}.${String(c).padStart(2, '0')}`; };
 const PHASE = { idle: 'Listo', prep: 'Preparate', work: 'Trabajo', rest: 'Descanso', done: '¡Terminado!' };
-function ivTotal(iv) { return iv.rounds * iv.work + Math.max(0, iv.rounds - 1) * iv.rest; }
+const FL = window.MelioraFatLoss;
+function buildSteps(iv) {
+  const base = iv.seq && iv.seq.length ? iv.seq : [{ l: 'Trabajo', s: iv.work, k: 'work' }, { l: 'Descanso', s: iv.rest, k: 'rest' }];
+  const out = []; const sets = Math.max(1, iv.sets || 1);
+  for (let st = 1; st <= sets; st++) {
+    for (let r = 1; r <= iv.rounds; r++) base.forEach(x => { if (x.s > 0) out.push({ l: x.l, s: x.s, k: x.k, round: r, set: st }); });
+    while (out.length && out[out.length - 1].k === 'rest') out.pop();
+    if (st < sets && iv.setRest > 0) out.push({ l: 'Pausa entre bloques', s: iv.setRest, k: 'rest', round: iv.rounds, set: st });
+  }
+  return out;
+}
+function ivTotal(iv) { return buildSteps(iv).reduce((a, x) => a + x.s, 0); }
+function ivDescribe(iv) {
+  const body = iv.seq && iv.seq.length ? `${iv.seq.map(x => `${x.s} s ${x.l.toLowerCase()}`).join(' / ')} × ${iv.rounds}` : `${iv.rounds} rondas de ${iv.work} s trabajo / ${iv.rest} s descanso`;
+  return `${iv.name}: ${body}${iv.sets > 1 ? ` · ${iv.sets} bloques${iv.setRest ? ` con ${fmtDur(iv.setRest)} de pausa` : ''}` : ''} · total ${fmtDur(ivTotal(iv))}`;
+}
+const ivClocks = () => PRESETS.concat(userPresets(), FL.POST.map(p => Object.assign({ id: 'fl:' + p.id }, p.clock)), FL.DURING.flatMap(g => g.items).filter(m => m.clock).map(m => Object.assign({ id: 'fl:' + m.id }, m.clock)));
+function loadIv(p) { Object.assign(CLK.iv, { name: p.name, work: p.work || (p.seq ? p.seq[0].s : 20), rest: p.rest || 0, rounds: p.rounds || 1, seq: p.seq ? p.seq.map(x => Object.assign({}, x)) : null, sets: p.sets || 1, setRest: p.setRest || 0, run: false, phase: 'idle', round: 0, idx: -1 }); }
+const presetLabel = p => p.seq || String(p.id).startsWith("fl:") ? p.name : `${p.name} · ${p.work}/${p.rest} ×${p.rounds}`;
 function clockHtml(inSheet) {
   const m = CLK.mode; const iv = CLK.iv;
   let disp = '', sub = '', ctr = '', cfg = '';
@@ -752,12 +774,16 @@ function clockHtml(inSheet) {
       <div class="filters" style="margin-top:10px"><label>Minutos<input type="number" min="0" max="180" inputmode="numeric" data-clk="tm-min" value="${Math.floor(tm.set / 60)}"></label><label>Segundos<input type="number" min="0" max="59" inputmode="numeric" data-clk="tm-sec" value="${tm.set % 60}"></label></div>`;
   } else {
     const left = iv.run ? iv.end - Date.now() : iv.left;
-    disp = iv.phase === 'idle' ? fmtClock(iv.work * 1000) : iv.phase === 'done' ? '00:00' : fmtClock(left);
-    sub = iv.phase === 'idle' ? `${iv.name}: ${iv.rounds} rondas de ${iv.work} s trabajo / ${iv.rest} s descanso · total ${fmtDur(ivTotal(iv))}` : `${PHASE[iv.phase]}${iv.round ? ` · ronda ${iv.round} de ${iv.rounds}` : ''}`;
+    const first = buildSteps(iv)[0]; const cur = iv.steps[iv.idx];
+    disp = iv.phase === 'idle' ? fmtClock((first ? first.s : 0) * 1000) : iv.phase === 'done' ? '00:00' : fmtClock(left);
+    sub = iv.phase === 'idle' ? ivDescribe(iv) : iv.phase === 'prep' || iv.phase === 'done' || !cur ? PHASE[iv.phase] : `${cur.l} · ronda ${cur.round} de ${iv.rounds}${iv.sets > 1 ? ` · bloque ${cur.set} de ${iv.sets}` : ''}`;
     ctr = `<button class="btn go" data-act="iv-go">${iv.run ? 'Pausar' : iv.phase === 'idle' || iv.phase === 'done' ? 'Iniciar' : 'Seguir'}</button><button class="btn" data-act="iv-reset">Reiniciar</button>`;
     const pre = PRESETS.concat(userPresets());
-    cfg = `<div class="chips" style="justify-content:center;margin:6px 0 12px">${pre.map(p => `<button class="btn sm ${iv.name === p.name && iv.work === p.work && iv.rest === p.rest && iv.rounds === p.rounds ? 'dark' : ''}" data-act="iv-preset" data-id="${esc(p.id)}">${esc(p.name)} · ${p.work}/${p.rest} ×${p.rounds}</button>`).join('')}</div>
-      <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(90px,1fr))"><label>Trabajo (s)<input type="number" min="1" inputmode="numeric" data-clk="work" value="${iv.work}"></label><label>Descanso (s)<input type="number" min="0" inputmode="numeric" data-clk="rest" value="${iv.rest}"></label><label>Rondas<input type="number" min="1" inputmode="numeric" data-clk="rounds" value="${iv.rounds}"></label><label>Preparación (s)<input type="number" min="0" inputmode="numeric" data-clk="prep" value="${iv.prep}"></label></div>
+    const chip = p => `<button class="btn sm ${iv.name === p.name ? 'dark' : ''}" data-act="iv-preset" data-id="${esc(p.id)}">${esc(presetLabel(p))}</button>`;
+    cfg = `<div class="chips" style="justify-content:center;margin:6px 0 8px">${pre.map(chip).join('')}</div>
+      <details class="flpre" ${iv.name && ivClocks().some(p => p.id.startsWith('fl:') && p.name === iv.name) ? 'open' : ''}><summary>HIIT post entrenamiento · descenso de grasa</summary><div class="chips" style="justify-content:center;margin:8px 0">${ivClocks().filter(p => p.id.startsWith('fl:')).map(chip).join('')}</div></details>
+      ${iv.seq ? `<p class="small mute" style="text-align:center">Secuencia de cada ronda: ${esc(iv.seq.map(x => `${x.l} ${x.s} s`).join(' → '))}. Si cambiás trabajo o descanso pasa a ser un reloj simple.</p>` : ''}
+      <div class="filters" style="grid-template-columns:repeat(auto-fit,minmax(90px,1fr))"><label>Trabajo (s)<input type="number" min="1" inputmode="numeric" data-clk="work" value="${iv.work}"></label><label>Descanso (s)<input type="number" min="0" inputmode="numeric" data-clk="rest" value="${iv.rest}"></label><label>Rondas<input type="number" min="1" inputmode="numeric" data-clk="rounds" value="${iv.rounds}"></label><label>Bloques<input type="number" min="1" inputmode="numeric" data-clk="sets" value="${iv.sets || 1}"></label><label>Pausa entre bloques (s)<input type="number" min="0" inputmode="numeric" data-clk="setRest" value="${iv.setRest || 0}"></label><label>Preparación (s)<input type="number" min="0" inputmode="numeric" data-clk="prep" value="${iv.prep}"></label></div>
       <div class="row" style="margin-top:10px"><input data-clk="pname" placeholder="Nombre para guardar (ej.: Mi HIIT 45/15)" maxlength="30" class="grow" style="width:auto"><button class="btn sm" data-act="iv-save">Guardar reloj</button></div>
       ${userPresets().length ? `<p class="small mute" style="margin-top:6px">Tus relojes: ${userPresets().map(p => `${esc(p.name)} <button class="btn sm ghost" data-act="iv-del" data-id="${esc(p.id)}" aria-label="Borrar ${esc(p.name)}">✕</button>`).join(' ')}</p>` : ''}`;
   }
@@ -769,25 +795,27 @@ function clockHtml(inSheet) {
 }
 function renderClock() { const box = $('#clockbox'); if (box) box.innerHTML = clockHtml(); const sh = $('#sheet .clocksheet'); if (sh) sh.innerHTML = clockHtml(true); }
 function viewClock(main) {
-  main.innerHTML = `<section class="band" style="max-width:760px"><h1>Relojes</h1><p class="mute">Cronómetro, temporizador e intervalos con presets como Tabata (20 s de trabajo por 10 de descanso) o HIIT 30/30. Suena un pitido en cada cambio cuando el dispositivo lo permite.</p><div id="clockbox"></div></section>`;
+  main.innerHTML = `<section class="band" style="max-width:760px"><h1>Relojes</h1><p class="mute">Cronómetro, temporizador e intervalos con presets como Tabata (20 s de trabajo por 10 de descanso) o HIIT 30/30. Suena un pitido en cada cambio cuando el dispositivo lo permite. Los intervalados para descenso de grasa (Gibala, Wingate, Bangsbo…) están en <a href="#metodos">Métodos</a>.</p><div id="clockbox"></div></section>`;
   renderClock();
 }
 function ivStartPhase(phase, now) {
   const iv = CLK.iv; iv.phase = phase;
-  const dur = phase === 'prep' ? iv.prep : phase === 'work' ? iv.work : phase === 'rest' ? iv.rest : 0;
+  const dur = phase === 'prep' ? iv.prep : 0;
   iv.end = now + dur * 1000; iv.left = dur * 1000; iv.lastBeep = -1;
-  if (phase === 'work') beep(1046, 300); else if (phase === 'rest') beep(523, 300); else if (phase === 'done') { beep(1046, 200); setTimeout(() => beep(1318, 400), 250); }
+  if (phase === 'done') { iv.idx = iv.steps.length; beep(1046, 200); setTimeout(() => beep(1318, 400), 250); }
 }
+function ivGoStep(i, now) {
+  const iv = CLK.iv; const st = iv.steps[i];
+  if (!st) { ivStartPhase('done', now); iv.run = false; return; }
+  iv.idx = i; iv.phase = st.k; iv.round = st.round; iv.end = now + st.s * 1000; iv.left = st.s * 1000; iv.lastBeep = -1;
+  if (st.k === 'work') beep(1046, 300); else beep(523, 300);
+}
+function ivElapsed(iv, now) { let e = 0; for (let i = 0; i < iv.idx && i < iv.steps.length; i++) e += iv.steps[i].s * 1000; const st = iv.steps[iv.idx]; if (st && iv.phase !== 'prep') e += st.s * 1000 - (iv.run ? iv.end - now : iv.left); return e; }
 function clockTick() {
   const now = Date.now(); const iv = CLK.iv; let changed = false;
   if (iv.run) {
     let guard = 0;
-    while (iv.run && now >= iv.end && guard++ < 1000) {
-      if (iv.phase === 'prep') { iv.round = 1; ivStartPhase('work', iv.end); }
-      else if (iv.phase === 'work') { if (iv.round >= iv.rounds) { ivStartPhase('done', iv.end); iv.run = false; } else if (iv.rest > 0) ivStartPhase('rest', iv.end); else { iv.round++; ivStartPhase('work', iv.end); } }
-      else if (iv.phase === 'rest') { iv.round++; ivStartPhase('work', iv.end); }
-      changed = true;
-    }
+    while (iv.run && now >= iv.end && guard++ < 2000) { if (iv.phase === 'prep') ivGoStep(0, iv.end); else ivGoStep(iv.idx + 1, iv.end); changed = true; }
     const secLeft = Math.ceil((iv.end - now) / 1000);
     if (iv.run && secLeft <= 3 && secLeft > 0 && iv.lastBeep !== secLeft) { iv.lastBeep = secLeft; beep(660, 90); }
   }
@@ -799,7 +827,7 @@ function clockTick() {
   else if (CLK.mode === 'timer') d.textContent = fmtClock(tm.run ? tm.end - now : tm.left);
   else if (iv.phase !== 'idle' && iv.phase !== 'done') {
     d.textContent = fmtClock(iv.run ? iv.end - now : iv.left);
-    const b = $('#clk-bar'); if (b) { const tot = ivTotal(iv) * 1000; const doneMs = (iv.round - 1) * (iv.work + iv.rest) * 1000 + (iv.phase === 'work' ? iv.work * 1000 - (iv.run ? iv.end - now : iv.left) : iv.phase === 'rest' ? iv.work * 1000 + iv.rest * 1000 - (iv.run ? iv.end - now : iv.left) : 0); b.style.width = Math.max(0, Math.min(100, doneMs / tot * 100)) + '%'; }
+    const b = $('#clk-bar'); if (b) { const tot = ivTotal(iv) * 1000 || 1; b.style.width = Math.max(0, Math.min(100, ivElapsed(iv, now) / tot * 100)) + '%'; }
   }
 }
 function openClockSheet() { openSheet(`<div class="shead"><h3>Reloj</h3><button class="btn sm" data-act="close-sheet">Cerrar</button></div><div class="clocksheet">${clockHtml(true)}</div>`); }
@@ -812,18 +840,19 @@ Object.assign(ACT_EXTRA, {
   'tm-set': b => { const tm = CLK.tm; tm.set = +b.dataset.s; tm.left = tm.set * 1000; tm.run = false; renderClock(); },
   'tm-go': () => { wakeAudio(); const tm = CLK.tm; if (tm.run) { tm.left = Math.max(0, tm.end - Date.now()); tm.run = false; } else { if (!tm.left) tm.left = tm.set * 1000; tm.end = Date.now() + tm.left; tm.run = true; } renderClock(); },
   'tm-reset': () => { const tm = CLK.tm; tm.run = false; tm.left = tm.set * 1000; renderClock(); },
-  'iv-preset': b => { const p = PRESETS.concat(userPresets()).find(x => x.id === b.dataset.id); if (!p) return; Object.assign(CLK.iv, { name: p.name, work: p.work, rest: p.rest, rounds: p.rounds, run: false, phase: 'idle', round: 0 }); renderClock(); },
-  'iv-go': () => { wakeAudio(); const iv = CLK.iv; if (iv.run) { iv.left = Math.max(0, iv.end - Date.now()); iv.run = false; } else if (iv.phase === 'idle' || iv.phase === 'done') { iv.round = 0; iv.run = true; if (iv.prep > 0) ivStartPhase('prep', Date.now()); else { iv.round = 1; ivStartPhase('work', Date.now()); } } else { iv.end = Date.now() + iv.left; iv.run = true; } renderClock(); },
-  'iv-reset': () => { Object.assign(CLK.iv, { run: false, phase: 'idle', round: 0 }); renderClock(); },
-  'iv-save': async () => { const iv = CLK.iv; const name = ($('[data-clk=pname]') || {}).value || `${iv.work}/${iv.rest} ×${iv.rounds}`; const p = { id: 'u' + gid(), name: name.trim().slice(0, 30), work: iv.work, rest: iv.rest, rounds: iv.rounds }; const list = userPresets().concat([p]); try { await write(userCol().doc('clocks'), { kind: 'clocks', presets: list }); S.clocks = { presets: list }; iv.name = p.name; toast('Reloj guardado'); renderClock(); } catch (e) { } },
+  'iv-preset': b => { const p = ivClocks().find(x => x.id === b.dataset.id); if (!p) return; loadIv(p); renderClock(); },
+  'iv-go': () => { wakeAudio(); const iv = CLK.iv; if (iv.run) { iv.left = Math.max(0, iv.end - Date.now()); iv.run = false; } else if (iv.phase === 'idle' || iv.phase === 'done') { iv.steps = buildSteps(iv); iv.idx = -1; iv.round = 0; iv.run = true; if (!iv.steps.length) { iv.run = false; toast('Configurá al menos un tiempo de trabajo'); } else if (iv.prep > 0) ivStartPhase('prep', Date.now()); else ivGoStep(0, Date.now()); } else { iv.end = Date.now() + iv.left; iv.run = true; } renderClock(); },
+  'iv-reset': () => { Object.assign(CLK.iv, { run: false, phase: 'idle', round: 0, idx: -1 }); renderClock(); },
+  'iv-save': async () => { const iv = CLK.iv; const name = ($('[data-clk=pname]') || {}).value || `${iv.work}/${iv.rest} ×${iv.rounds}`; const p = { id: 'u' + gid(), name: name.trim().slice(0, 30), work: iv.work, rest: iv.rest, rounds: iv.rounds }; if (iv.seq) p.seq = iv.seq; if (iv.sets > 1) { p.sets = iv.sets; p.setRest = iv.setRest; } const list = userPresets().concat([p]); try { await write(userCol().doc('clocks'), { kind: 'clocks', presets: list }); S.clocks = { presets: list }; iv.name = p.name; toast('Reloj guardado'); renderClock(); } catch (e) { } },
   'iv-del': async b => { const list = userPresets().filter(p => p.id !== b.dataset.id); try { await write(userCol().doc('clocks'), { kind: 'clocks', presets: list }); S.clocks = { presets: list }; renderClock(); } catch (e) { } }
 });
 document.addEventListener('input', e => {
   const t = e.target; const k = t.dataset && t.dataset.clk; if (!k || k === 'pname') return;
   const v = Math.max(0, Math.round(num(t.value) || 0));
   if (k === 'tm-min' || k === 'tm-sec') { const tm = CLK.tm; const mm = k === 'tm-min' ? v : Math.floor(tm.set / 60), ss = k === 'tm-sec' ? Math.min(59, v) : tm.set % 60; tm.set = mm * 60 + ss; if (!tm.run) tm.left = tm.set * 1000; const d = $('#clk-disp'); if (d && !tm.run) d.textContent = fmtClock(tm.left); return; }
-  const iv = CLK.iv; if (iv.run) return; iv[k] = k === 'rounds' || k === 'work' ? Math.max(1, v) : v; iv.name = 'Personalizado'; iv.phase = 'idle';
-  const s = $('#clk-sub'); if (s) s.textContent = `${iv.name}: ${iv.rounds} rondas de ${iv.work} s trabajo / ${iv.rest} s descanso · total ${fmtDur(ivTotal(iv))}`; const d = $('#clk-disp'); if (d) d.textContent = fmtClock(iv.work * 1000);
+  const iv = CLK.iv; if (iv.run) return; iv[k] = k === 'rounds' || k === 'work' || k === 'sets' ? Math.max(1, v) : v; iv.phase = 'idle';
+  if (k === 'work' || k === 'rest') { iv.seq = null; iv.name = 'Personalizado'; } else if (k !== 'prep' && !iv.name.endsWith('(ajustado)') && iv.name !== 'Personalizado') iv.name += ' (ajustado)';
+  const s = $('#clk-sub'); if (s) s.textContent = ivDescribe(iv); const first = buildSteps(iv)[0]; const d = $('#clk-disp'); if (d) d.textContent = fmtClock((first ? first.s : 0) * 1000);
 });
 
 /* ---------- Agenda y calendario ---------- */
@@ -835,6 +864,12 @@ const agendaItems = () => ((S.agenda && S.agenda.items) || []);
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function doneByDay() { const m = {}; S.sessions.filter(s => s.status === 'done' && s.endedAt).forEach(s => { const k = dayKey(new Date(s.endedAt)); (m[k] = m[k] || []).push(s); }); return m; }
 function routineName(id) { const r = S.routines.find(x => x.id === id); return r ? r.name : 'Rutina eliminada'; }
+function itemTitle(it) { if (!it.method) return routineName(it.routineId); const m = FL.byId(it.method); return `${m ? m.name : it.method}${it.eq ? ` (${it.eq})` : ''}${it.routineId ? ' · ' + routineName(it.routineId) : ''}`; }
+function itemDone(it, dn) { return !!it.done || (!!it.routineId && (dn || []).some(s => s.routineId === it.routineId)); }
+function itemBtns(it, dn, sm) {
+  const r = it.routineId && S.routines.find(x => x.id === it.routineId); const hecho = itemDone(it, dn); const z = sm ? 'sm ' : '';
+  return `${hecho ? `<span class="chip" style="color:var(--ok)">Hecho</span>` : ''}${r && !hecho ? `<button class="btn ${z}go" data-act="start" data-id="${esc(r.id)}">${sm ? 'Comenzar' : 'Comenzar sesión'}</button>` : ''}${it.method ? `<button class="btn ${z}" data-act="fl-open" data-id="${esc(it.method)}">Ver método</button>` : ''}${it.method && !it.routineId ? `<button class="btn ${z}${hecho ? 'ghost' : ''}" data-act="ag-done" data-id="${esc(it.id)}">${hecho ? 'Desmarcar' : 'Marcar hecho'}</button>` : ''}`;
+}
 function viewAgenda(main) {
   const now = new Date(); if (!S.cal) S.cal = { y: now.getFullYear(), m: now.getMonth(), sel: todayKey() };
   const { y, m, sel } = S.cal; const first = new Date(y, m, 1); const offset = (first.getDay() + 6) % 7; const days = new Date(y, m + 1, 0).getDate();
@@ -843,17 +878,17 @@ function viewAgenda(main) {
   let cells = ''; for (let i = 0; i < offset; i++) cells += '<span></span>';
   for (let d = 1; d <= days; d++) {
     const k = `${y}-${pad2(m + 1)}-${pad2(d)}`; const p = plans[k] || [], dn = done[k] || [];
-    cells += `<button class="cday ${k === sel ? 'sel' : ''} ${k === tk ? 'today' : ''}" data-act="cal-day" data-k="${k}" aria-label="${d} de ${MONTHS[m]}${p.length ? `, ${p.length} planificado` : ''}${dn.length ? `, ${dn.length} hecho` : ''}"><b>${d}</b><span class="cdots">${p.map(x => `<i class="dp ${dn.some(s => s.routineId === x.routineId) ? 'ok' : ''}"></i>`).join('')}${dn.filter(s => !p.some(x => x.routineId === s.routineId)).map(() => '<i class="dd"></i>').join('')}</span></button>`;
+    cells += `<button class="cday ${k === sel ? 'sel' : ''} ${k === tk ? 'today' : ''}" data-act="cal-day" data-k="${k}" aria-label="${d} de ${MONTHS[m]}${p.length ? `, ${p.length} planificado` : ''}${dn.length ? `, ${dn.length} hecho` : ''}"><b>${d}</b><span class="cdots">${p.map(x => `<i class="dp ${itemDone(x, dn) ? 'ok' : ''}"></i>`).join('')}${dn.filter(s => !p.some(x => x.routineId === s.routineId)).map(() => '<i class="dd"></i>').join('')}</span></button>`;
   }
   const selPlans = (plans[sel] || []).slice().sort((a, b) => (a.time || '').localeCompare(b.time || '')); const selDone = done[sel] || [];
   const upcoming = agendaItems().filter(it => it.date >= tk).sort((a, b) => (a.date + (a.time || '')).localeCompare(b.date + (b.time || ''))).slice(0, 10);
-  main.innerHTML = `<section class="band"><h1>Agenda</h1><p class="mute">Planificá qué rutina hacés cada día. Lo que entrenás se marca solo en el calendario.</p>
+  main.innerHTML = `<section class="band"><h1>Agenda</h1><p class="mute">Planificá qué rutina hacés cada día. Lo que entrenás se marca solo en el calendario. ¿Buscás bajar grasa? Cargá el <a href="#metodos">plan de 6 meses</a>.</p>
   <div class="agrid"><div class="card">
     <div class="row" style="justify-content:space-between"><button class="btn sm icon" data-act="cal-mv" data-d="-1" aria-label="Mes anterior">‹</button><h2 style="margin:0">${MONTHS[m]} ${y}</h2><button class="btn sm icon" data-act="cal-mv" data-d="1" aria-label="Mes siguiente">›</button></div>
     <div class="cal"><span class="cw">L</span><span class="cw">M</span><span class="cw">M</span><span class="cw">J</span><span class="cw">V</span><span class="cw">S</span><span class="cw">D</span>${cells}</div>
     <div class="legend"><span><i style="background:var(--sig)"></i>Planificado</span><span><i style="background:var(--ok)"></i>Entrenado</span><button class="btn sm ghost" data-act="cal-today">Hoy</button></div></div>
   <div class="card"><h3>${esc(parseDay(sel).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>
-    ${selPlans.length ? selPlans.map(it => { const r = S.routines.find(x => x.id === it.routineId); const hecho = selDone.some(s => s.routineId === it.routineId); return `<div class="amitem" style="grid-template-columns:minmax(0,1fr) auto"><div><b>${esc(it.time || 'Sin hora')} · ${esc(routineName(it.routineId))}</b>${it.note ? `<div class="small mute">${esc(it.note)}</div>` : ''}${hecho ? '<div class="small" style="color:var(--ok)">Hecho</div>' : ''}</div><div class="row" style="gap:4px">${r && !hecho ? `<button class="btn sm go" data-act="start" data-id="${esc(r.id)}">Comenzar</button>` : ''}<button class="btn sm" data-act="ag-del" data-id="${esc(it.id)}" aria-label="Quitar de la agenda">Quitar</button></div></div>`; }).join('') : '<p class="small mute">Nada planificado este día.</p>'}
+    ${selPlans.length ? selPlans.map(it => `<div class="amitem" style="grid-template-columns:minmax(0,1fr)"><div><b>${esc(it.time || 'Sin hora')} · ${esc(itemTitle(it))}</b>${it.note ? `<div class="small mute">${esc(it.note)}</div>` : ''}</div><div class="row" style="gap:4px">${itemBtns(it, selDone, 'sm')}<button class="btn sm" data-act="ag-del" data-id="${esc(it.id)}" aria-label="Quitar de la agenda">Quitar</button></div></div>`).join('') : '<p class="small mute">Nada planificado este día.</p>'}
     ${selDone.length ? `<h4>Entrenado</h4>${selDone.map(s => `<p class="small"><button class="btn sm" data-act="hist-open" data-id="${esc(s._id)}" data-go="1">Ver</button> ${esc(s.routineName)} · ${esc(fmtTime(s.startedAt))} · ${esc(fmtDur(s.durationSec))}</p>`).join('')}` : ''}
     <h4 style="margin-top:14px">Planificar</h4>
     ${S.routines.length ? `<form id="agf" style="display:grid;gap:8px"><label>Rutina<select id="ag-r">${S.routines.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
@@ -861,7 +896,7 @@ function viewAgenda(main) {
       <label>Nota<input id="ag-n" maxlength="80" placeholder="Ej.: gimnasio, con banda elástica"></label><button class="btn go" type="submit">Agregar a la agenda</button></form>` : '<p class="small mute">Guardá una rutina para poder planificarla. <a href="#armar">Armar</a></p>'}
   </div></div>
   <h2 style="margin-top:20px">Próximos entrenamientos</h2>
-  ${upcoming.length ? `<div class="hist">${upcoming.map(it => `<div class="card hcard"><div><b>${esc(routineName(it.routineId))}</b><div class="small mute">${esc(parseDay(it.date).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' }))}${it.time ? ' · ' + esc(it.time) : ''}${it.note ? ' · ' + esc(it.note) : ''}</div></div><button class="btn sm" data-act="cal-day" data-k="${esc(it.date)}">Ver día</button></div>`).join('')}</div>` : '<p class="empty">No tenés entrenamientos planificados.</p>'}</section>`;
+  ${upcoming.length ? `<div class="hist">${upcoming.map(it => `<div class="card hcard"><div><b>${esc(itemTitle(it))}</b><div class="small mute">${esc(parseDay(it.date).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' }))}${it.time ? ' · ' + esc(it.time) : ''}${it.note ? ' · ' + esc(it.note) : ''}</div></div><button class="btn sm" data-act="cal-day" data-k="${esc(it.date)}">Ver día</button></div>`).join('')}</div>` : '<p class="empty">No tenés entrenamientos planificados.</p>'}</section>`;
   const f = $('#agf'); if (f) f.onsubmit = async ev => {
     ev.preventDefault(); const weeks = +$('#ag-w').value; const base = parseDay(S.cal.sel); const add = [];
     for (let w = 0; w < weeks; w++) { const d = new Date(base); d.setDate(d.getDate() + 7 * w); add.push({ id: 'a' + gid(), date: dayKey(d), time: $('#ag-t').value || '', routineId: $('#ag-r').value, note: $('#ag-n').value.trim() }); }
@@ -873,7 +908,58 @@ Object.assign(ACT_EXTRA, {
   'cal-day': b => { if (!S.cal) S.cal = {}; const d = parseDay(b.dataset.k); Object.assign(S.cal, { y: d.getFullYear(), m: d.getMonth(), sel: b.dataset.k }); if (S.view !== 'agenda') location.hash = '#agenda'; else render(); },
   'cal-mv': b => { const c = S.cal; const d = new Date(c.y, c.m + +b.dataset.d, 1); c.y = d.getFullYear(); c.m = d.getMonth(); c.sel = dayKey(d); render(); },
   'cal-today': () => { const d = new Date(); S.cal = { y: d.getFullYear(), m: d.getMonth(), sel: todayKey() }; render(); },
+  'ag-done': async b => { const items = agendaItems().map(x => x.id === b.dataset.id ? Object.assign({}, x, { done: !x.done }) : x); try { await write(userCol().doc('agenda'), { kind: 'agenda', items }); S.agenda = { items }; render(); } catch (e) { } },
   'ag-del': async b => { const items = agendaItems().filter(x => x.id !== b.dataset.id); try { await write(userCol().doc('agenda'), { kind: 'agenda', items }); S.agenda = { items }; render(); } catch (e) { } }
+});
+
+/* ---------- Métodos para descenso de % graso ---------- */
+const DOW = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes', 'Sábado', 'Domingo'];
+function methodBtns(m) {
+  return `${m.clock ? `<button class="btn sm go" data-act="fl-clock" data-id="${m.id}">Abrir reloj</button>` : ''}${(m.timers || []).map(t => `<button class="btn sm" data-act="fl-timer" data-s="${t}">${m.id === 'curva' ? 'Aeróbico' : 'Pausa'} ${t / 60}´</button>`).join('')}`;
+}
+function viewMethods(main) {
+  const nextMon = () => { const d = new Date(); const k = (8 - d.getDay()) % 7; d.setDate(d.getDate() + (d.getDay() === 1 ? 0 : k)); return dayKey(d); };
+  const loadR = S.routines.filter(r => r.goalType === 'grasa').concat(S.routines.filter(r => r.goalType !== 'grasa'));
+  main.innerHTML = `<section class="band"><h1>Descenso de % graso</h1>
+  <p class="mute">Sistemas de tu planilla para usar durante y después del entrenamiento. Meliora registra lo que hacés; no mide ni promete cambios de grasa corporal.</p>
+  <h2>Durante el entrenamiento</h2>
+  ${FL.DURING.map(g => `<h3 class="flgroup">${esc(g.title)}</h3><div class="cards">${g.items.map(m => `<article class="card"><h3>${esc(m.name)}</h3><div class="chips"><span class="chip sig">${esc(m.detail)}</span>${m.load ? '<span class="chip">Con carga</span>' : '<span class="chip">Sin carga</span>'}</div><p class="small" style="margin:8px 0">${esc(m.explain)}</p><div class="row">${methodBtns(m)}</div></article>`).join('')}</div>`).join('')}
+  <h2 style="margin-top:22px">Post entrenamiento: intervalados (HIIT)</h2>
+  <p class="small mute">Se hacen al terminar la sesión, en bici, elíptica o corriendo. Cada uno abre el reloj de intervalos ya configurado.</p>
+  <div class="cards">${FL.POST.map(m => `<article class="card"><h3>${esc(m.name)}</h3><div class="chips"><span class="chip sig">${esc(m.detail)}</span><span class="chip">Total ${esc(fmtDur(ivTotal(Object.assign({ sets: 1, setRest: 0, work: 0, rest: 0 }, m.clock))))}</span></div>${m.note ? `<p class="small" style="margin:8px 0">${esc(m.note)}</p>` : ''}<div class="row" style="margin-top:8px">${methodBtns(m)}</div></article>`).join('')}</div>
+  <h2 style="margin-top:22px">Plan de 6 meses</h2>
+  <p class="small mute">Mesociclos de 4 semanas. Cada mes cambia qué método toca cada día.</p>
+  <div class="mesowrap"><table class="meso"><thead><tr><th></th>${FL.MESO.map(mo => `<th>${esc(mo.name)}</th>`).join('')}</tr></thead><tbody>
+  ${DOW.map((d, i) => `<tr><th>${d}</th>${FL.MESO.map(mo => { const x = mo.days[i]; const m = x && FL.byId(x.id); return `<td>${m ? `<button class="linkish" data-act="fl-open" data-id="${m.id}">${esc(m.name)}</button>${x.eq ? `<span class="small mute"> · ${esc(x.eq)}</span>` : ''}` : '<span class="mute">Descanso</span>'}</td>`; }).join('')}</tr>`).join('')}
+  </tbody></table></div>
+  <div class="card" style="margin-top:14px"><h3>Cargar el plan en la agenda</h3>
+  <form id="flf" style="display:grid;gap:8px">
+    <div class="filters"><label>Empieza el<input type="date" id="fl-start" value="${nextMon()}" required></label><label>Desde el<select id="fl-m">${FL.MESO.map((mo, i) => `<option value="${i}">${esc(mo.name)}</option>`).join('')}</select></label><label>Cuántos meses<select id="fl-n">${[1, 2, 3, 4, 5, 6].map(n => `<option value="${n}" ${n === 6 ? 'selected' : ''}>${n}</option>`).join('')}</select></label><label>Hora<input type="time" id="fl-t"></label></div>
+    <label>Rutina para los días con carga<select id="fl-r"><option value="">Sin rutina: solo el método</option>${loadR.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
+    <p class="small mute">Cada mes son 4 semanas. Si ya cargaste el plan, se reemplazan los días desde la fecha de inicio. Tus otras actividades de la agenda no se tocan.</p>
+    <button class="btn go" type="submit">Cargar en la agenda</button></form></div>
+  </section>`;
+  $('#flf').onsubmit = async ev => {
+    ev.preventDefault(); const start = $('#fl-start').value; if (!start) return;
+    const m0 = +$('#fl-m').value; const n = Math.min(+$('#fl-n').value, FL.MESO.length - m0); const rid = $('#fl-r').value; const tm = $('#fl-t').value || '';
+    const add = []; const base = parseDay(start);
+    for (let mi = 0; mi < n; mi++) for (let d = 0; d < 28; d++) {
+      const dt = new Date(base); dt.setDate(dt.getDate() + mi * 28 + d); const x = FL.MESO[m0 + mi].days[(dt.getDay() + 6) % 7]; if (!x) continue;
+      const m = FL.byId(x.id); const it = { id: 'a' + gid(), date: dayKey(dt), time: tm, method: x.id, plan: 'fl', note: `${FL.MESO[m0 + mi].name} · semana ${Math.floor(d / 7) + 1}` };
+      if (x.eq) it.eq = x.eq; if (rid && m && m.load) it.routineId = rid; add.push(it);
+    }
+    const items = agendaItems().filter(it => !(it.plan === 'fl' && it.date >= start)).concat(add);
+    try { await write(userCol().doc('agenda'), { kind: 'agenda', items }); S.agenda = { items }; toast(`Plan cargado: ${add.length} días`); const d = parseDay(start); S.cal = { y: d.getFullYear(), m: d.getMonth(), sel: start }; location.hash = '#agenda'; } catch (e) { }
+  };
+}
+function openMethod(id) {
+  const m = FL.byId(id); if (!m) return;
+  openSheet(`<div class="shead"><h3>${esc(m.name)}</h3><button class="btn sm" data-act="close-sheet">Cerrar</button></div><div class="chips"><span class="chip sig">${esc(m.detail)}</span></div><p style="margin:10px 0">${esc(m.explain || m.note || 'Intervalado post entrenamiento.')}</p><div class="row">${methodBtns(m)}</div>`);
+}
+Object.assign(ACT_EXTRA, {
+  'fl-open': b => openMethod(b.dataset.id),
+  'fl-clock': b => { const m = FL.byId(b.dataset.id); if (!m || !m.clock) return; loadIv(Object.assign({ name: m.name }, m.clock)); CLK.mode = 'interval'; if ($('#clockbox')) { closeSheet(); renderClock(); } else openClockSheet(); },
+  'fl-timer': b => { const tm = CLK.tm; tm.set = +b.dataset.s; tm.left = tm.set * 1000; tm.run = false; CLK.mode = 'timer'; if ($('#clockbox')) { closeSheet(); renderClock(); } else openClockSheet(); }
 });
 
 /* ---------- Eventos ---------- */
