@@ -40,6 +40,12 @@ const BASE = 'http://127.0.0.1:8765/test/index.html';
   cc = (await cues()).filter(x => x !== 'count'); assert.deepStrictEqual(cc, ['rest', 'work:A entrenar']);
   console.log('· descanso entre series: «Descanso» y «A entrenar»');
   await p.click('[data-act=run-exit]'); await p.waitForTimeout(300); await p.click('[data-act=discard]'); await p.click('#sheet [data-x=yes]');
+  // tic cada segundo en el temporizador
+  await p.goto(U + '#reloj'); await p.click('[data-act=clk-mode][data-m=timer]'); await p.fill('[data-clk=tm-min]', '0'); await p.fill('[data-clk=tm-sec]', '6');
+  await p.evaluate(() => { window.__melioraTicks = 0; }); await p.click('[data-act=tm-go]'); await p.waitForTimeout(6600);
+  const ticks = await p.evaluate(() => window.__melioraTicks); const cnt = (await cues()).filter(x => x === 'count').length;
+  assert.ok(ticks >= 2 && cnt >= 3, `ticks ${ticks} cuenta ${cnt}`); assert.ok(await p.$('[data-act=snd][data-k=tick][aria-pressed=true]'));
+  console.log(`· tic cada segundo (${ticks} tics + ${cnt} de cuenta regresiva en 6 s)`);
   // apagar sonidos persiste
   await p.goto(U + '#reloj'); await p.click('[data-act=snd][data-k=voice]'); await p.reload(); await p.click('[data-act=clk-mode][data-m=interval]').catch(() => {});
   assert.strictEqual(await p.getAttribute('[data-act=snd][data-k=voice]', 'aria-pressed'), 'false');

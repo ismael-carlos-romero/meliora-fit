@@ -497,8 +497,8 @@ let timers = {}; let rest = null;
 function tick() {
   clockTick();
   const el = $('#elapsed'); if (el && S.run) el.textContent = fmtDur((Date.now() - Date.parse(S.run.startedAt)) / 1000);
-  for (const [bid, t] of Object.entries(timers)) { if (t.running) { t.left = Math.max(0, t.end - Date.now()); const sl = Math.ceil(t.left / 1000); if (sl <= 3 && sl > 0 && t.lastBeep !== sl) { t.lastBeep = sl; cue('count'); } if (!t.left) { t.running = false; toast('¡Tiempo! Registrá tus vueltas.', 4000); const bl = S.run && S.run.snapshot.blocks.find(x => x.id === bid); if (bl && bl.restAfterSec) { cue('done', 'Tiempo. Pausa'); setTimeout(() => startRest(bl.restAfterSec, 'pause', true), 1200); } else cue('done', 'Tiempo'); keepAwake(anyTimerRunning()); } const c = $('#amclock-' + bid); if (c) c.textContent = fmtDur(t.left / 1000); } }
-  if (rest) { const left = Math.max(0, rest.end - Date.now()); const rb = $('#restbar b'); if (rb) rb.textContent = fmtDur(left / 1000); const sl = Math.ceil(left / 1000); if (sl <= 3 && sl > 0 && rest.lastBeep !== sl) { rest.lastBeep = sl; cue('count'); } if (!left) { const k = rest.kind; rest = null; const r = $('#restbar'); r && r.remove(); cue('work', 'A entrenar'); toast(k === 'pause' ? 'Pausa terminada: seguí con el próximo bloque' : 'Descanso terminado'); keepAwake(anyTimerRunning()); } }
+  for (const [bid, t] of Object.entries(timers)) { if (t.running) { t.left = Math.max(0, t.end - Date.now()); const sl = Math.ceil(t.left / 1000); if (sl > 0) secTick('work', t, sl); if (sl <= 3 && sl > 0 && t.lastBeep !== sl) { t.lastBeep = sl; cue('count'); } if (!t.left) { t.running = false; toast('¡Tiempo! Registrá tus vueltas.', 4000); const bl = S.run && S.run.snapshot.blocks.find(x => x.id === bid); if (bl && bl.restAfterSec) { cue('done', 'Tiempo. Pausa'); setTimeout(() => startRest(bl.restAfterSec, 'pause', true), 1200); } else cue('done', 'Tiempo'); keepAwake(anyTimerRunning()); } const c = $('#amclock-' + bid); if (c) c.textContent = fmtDur(t.left / 1000); } }
+  if (rest) { const left = Math.max(0, rest.end - Date.now()); const rb = $('#restbar b'); if (rb) rb.textContent = fmtDur(left / 1000); const sl = Math.ceil(left / 1000); if (sl > 0) secTick('rest', rest, sl); if (sl <= 3 && sl > 0 && rest.lastBeep !== sl) { rest.lastBeep = sl; cue('count'); } if (!left) { const k = rest.kind; rest = null; const r = $('#restbar'); r && r.remove(); cue('work', 'A entrenar'); toast(k === 'pause' ? 'Pausa terminada: seguí con el próximo bloque' : 'Descanso terminado'); keepAwake(anyTimerRunning()); } }
 }
 function viewTrain(main) {
   if (!S.run) {
@@ -739,7 +739,7 @@ function beep(freq = 880, ms = 160, quiet) {
   if (!quiet) try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { }
 }
 /* Señales de etapa: tono + vibración + voz, distintas para trabajo, descanso y pausa. */
-const SND = Object.assign({ beep: true, voice: true }, (() => { try { return JSON.parse(localStorage.getItem('meliora.sound') || '{}'); } catch (e) { return {}; } })());
+const SND = Object.assign({ beep: true, voice: true, tick: true }, (() => { try { return JSON.parse(localStorage.getItem('meliora.sound') || '{}'); } catch (e) { return {}; } })());
 const saveSnd = () => { try { localStorage.setItem('meliora.sound', JSON.stringify(SND)); } catch (e) { } };
 const CUES = {
   prep: { tones: [[660, 120, 0]], vib: [120], say: 'Preparate' },
@@ -749,6 +749,14 @@ const CUES = {
   count: { tones: [[740, 90, 0]], vib: [60] },
   done: { tones: [[784, 160, 0], [988, 160, 180], [1319, 420, 360]], vib: [200, 100, 200, 100, 600], say: 'Terminado' }
 };
+/* Tic de cada segundo: agudo en trabajo, grave en descanso o pausa. */
+function secTick(kind, holder, secLeft) {
+  if (holder.lastTick === secLeft) return; holder.lastTick = secLeft;
+  if (secLeft <= 3 && secLeft > 0 && kind !== 'neutral') return; // los últimos 3 s suenan con la cuenta regresiva
+  window.__melioraTicks = (window.__melioraTicks || 0) + 1;
+  if (!SND.beep || !SND.tick) return;
+  beep(kind === 'work' ? 1250 : kind === 'rest' ? 620 : 900, 28, true);
+}
 let voiceES = null;
 function pickVoice() { try { const v = speechSynthesis.getVoices(); voiceES = v.find(x => /es[-_](AR|419|US|MX)/i.test(x.lang)) || v.find(x => /^es/i.test(x.lang)) || null; } catch (e) { } }
 try { speechSynthesis.onvoiceschanged = pickVoice; pickVoice(); } catch (e) { }
@@ -828,7 +836,7 @@ function clockHtml(inSheet) {
     <div class="seg" role="tablist" aria-label="Tipo de reloj" style="display:flex;margin:0 auto 12px;max-width:440px">${[['stop', 'Cronómetro'], ['timer', 'Temporizador'], ['interval', 'Intervalos']].map(([k, l]) => `<button role="tab" aria-selected="${m === k}" class="grow ${m === k ? 'on' : ''}" data-act="clk-mode" data-m="${k}">${l}</button>`).join('')}</div>
     <div class="clkface"><div class="clkdisp" id="clk-disp" aria-live="off">${disp}</div><div class="clksub" id="clk-sub">${esc(sub)}</div>${m === 'interval' && iv.phase !== 'idle' ? `<div class="bar" style="margin-top:10px"><i id="clk-bar" style="width:0%"></i></div>` : ''}</div>
     <div class="row" style="justify-content:center;margin:14px 0">${ctr}</div>
-    <div class="row sndrow" style="justify-content:center;margin:-4px 0 12px"><button class="btn sm ${SND.beep ? 'dark' : ''}" data-act="snd" data-k="beep" aria-pressed="${SND.beep}">${SND.beep ? '🔊' : '🔈'} Sonidos</button><button class="btn sm ${SND.voice ? 'dark' : ''}" data-act="snd" data-k="voice" aria-pressed="${SND.voice}">🗣 Voz</button><button class="btn sm ghost" data-act="snd-test">Probar sonidos</button></div>${cfg}</div>`;
+    <div class="row sndrow" style="justify-content:center;margin:-4px 0 12px"><button class="btn sm ${SND.beep ? 'dark' : ''}" data-act="snd" data-k="beep" aria-pressed="${SND.beep}">${SND.beep ? '🔊' : '🔈'} Sonidos</button><button class="btn sm ${SND.voice ? 'dark' : ''}" data-act="snd" data-k="voice" aria-pressed="${SND.voice}">🗣 Voz</button><button class="btn sm ${SND.tick ? 'dark' : ''}" data-act="snd" data-k="tick" aria-pressed="${SND.tick}">⏱ Tic cada segundo</button><button class="btn sm ghost" data-act="snd-test">Probar sonidos</button></div>${cfg}</div>`;
 }
 function renderClock() { const box = $('#clockbox'); if (box) box.innerHTML = clockHtml(); const sh = $('#sheet .clocksheet'); if (sh) sh.innerHTML = clockHtml(true); }
 function viewClock(main) {
@@ -838,14 +846,14 @@ function viewClock(main) {
 function ivStartPhase(phase, now) {
   const iv = CLK.iv; iv.phase = phase;
   const dur = phase === 'prep' ? iv.prep : 0;
-  iv.end = now + dur * 1000; iv.left = dur * 1000; iv.lastBeep = -1;
+  iv.end = now + dur * 1000; iv.left = dur * 1000; iv.lastBeep = -1; iv.lastTick = Math.ceil(dur);
   if (phase === 'prep') cue('prep');
   if (phase === 'done') { iv.idx = iv.steps.length; cue('done'); }
 }
 function ivGoStep(i, now) {
   const iv = CLK.iv; const st = iv.steps[i];
   if (!st) { ivStartPhase('done', now); iv.run = false; return; }
-  iv.idx = i; iv.phase = st.k; iv.round = st.round; iv.end = now + st.s * 1000; iv.left = st.s * 1000; iv.lastBeep = -1;
+  iv.idx = i; iv.phase = st.k; iv.round = st.round; iv.end = now + st.s * 1000; iv.left = st.s * 1000; iv.lastBeep = -1; iv.lastTick = Math.ceil(st.s);
   const isPause = /pausa/i.test(st.l); const generic = st.l === 'Trabajo' || st.l === 'Descanso';
   cue(st.k === 'work' ? 'work' : isPause ? 'pause' : 'rest', generic ? undefined : st.l);
 }
@@ -856,10 +864,12 @@ function clockTick() {
     let guard = 0;
     while (iv.run && now >= iv.end && guard++ < 2000) { if (iv.phase === 'prep') ivGoStep(0, iv.end); else ivGoStep(iv.idx + 1, iv.end); changed = true; }
     const secLeft = Math.ceil((iv.end - now) / 1000);
+    if (iv.run && secLeft > 0) secTick(iv.phase === 'work' ? 'work' : 'rest', iv, secLeft);
     if (iv.run && secLeft <= 3 && secLeft > 0 && iv.lastBeep !== secLeft) { iv.lastBeep = secLeft; cue('count'); }
   }
+  const sw = CLK.sw; if (sw.run) secTick('neutral', sw, Math.floor((sw.acc + now - sw.start) / 1000));
   const tm = CLK.tm;
-  if (tm.run) { const sl = Math.ceil((tm.end - now) / 1000); if (sl <= 3 && sl > 0 && tm.lastBeep !== sl) { tm.lastBeep = sl; cue('count'); } }
+  if (tm.run) { const sl = Math.ceil((tm.end - now) / 1000); if (sl > 0) secTick('work', tm, sl); if (sl <= 3 && sl > 0 && tm.lastBeep !== sl) { tm.lastBeep = sl; cue('count'); } }
   if (tm.run && now >= tm.end) { tm.run = false; tm.left = 0; changed = true; cue('done', 'Tiempo'); toast('¡Tiempo!'); keepAwake(anyTimerRunning()); }
   if (!$('#clk')) return;
   if (changed) { renderClock(); return; }
@@ -881,7 +891,7 @@ Object.assign(ACT_EXTRA, {
   'sw-lap': () => { const sw = CLK.sw; sw.laps.push(sw.acc + Date.now() - sw.start); renderClock(); },
   'sw-reset': () => { CLK.sw = { run: false, start: 0, acc: 0, laps: [] }; renderClock(); },
   'tm-set': b => { const tm = CLK.tm; tm.set = +b.dataset.s; tm.left = tm.set * 1000; tm.run = false; renderClock(); },
-  'tm-go': () => { wakeAudio(); setTimeout(() => keepAwake(anyTimerRunning()), 0); const tm = CLK.tm; tm.lastBeep = -1; if (tm.run) { tm.left = Math.max(0, tm.end - Date.now()); tm.run = false; } else { if (!tm.left) tm.left = tm.set * 1000; tm.end = Date.now() + tm.left; tm.run = true; } renderClock(); },
+  'tm-go': () => { wakeAudio(); setTimeout(() => keepAwake(anyTimerRunning()), 0); const tm = CLK.tm; tm.lastBeep = -1; if (tm.run) { tm.left = Math.max(0, tm.end - Date.now()); tm.run = false; } else { if (!tm.left) tm.left = tm.set * 1000; tm.end = Date.now() + tm.left; tm.run = true; tm.lastTick = Math.ceil(tm.left / 1000); } renderClock(); },
   'tm-reset': () => { const tm = CLK.tm; tm.run = false; tm.left = tm.set * 1000; renderClock(); },
   'iv-preset': b => { const p = ivClocks().find(x => x.id === b.dataset.id); if (!p) return; loadIv(p); renderClock(); },
   'iv-go': () => { wakeAudio(); setTimeout(() => keepAwake(anyTimerRunning()), 0); const iv = CLK.iv; if (iv.run) { iv.left = Math.max(0, iv.end - Date.now()); iv.run = false; } else if (iv.phase === 'idle' || iv.phase === 'done') { iv.steps = buildSteps(iv); iv.idx = -1; iv.round = 0; iv.run = true; if (!iv.steps.length) { iv.run = false; toast('Configurá al menos un tiempo de trabajo'); } else if (iv.prep > 0) ivStartPhase('prep', Date.now()); else ivGoStep(0, Date.now()); } else { iv.end = Date.now() + iv.left; iv.run = true; } renderClock(); },
@@ -1036,7 +1046,7 @@ const ACT = {
   'set-ok': b => { const { it, res } = curItem(); const s = res.sets[+b.dataset.k]; s.done = !s.done; if (res.sets.every(x => x.done)) res.status = 'done'; else if (res.status === 'done') res.status = 'pending'; saveRun(); render(); if (s.done && it.rest && !res.sets.every(x => x.done)) startRest(it.rest); },
   'add-set': () => { const { it, res } = curItem(); const l = res.sets[res.sets.length - 1] || {}; res.sets.push({ reps: l.reps ?? it.reps ?? null, load: l.load ?? it.load ?? null, time: l.time ?? it.time ?? null, done: false }); saveRun(); render(); },
   'it-status': b => { const { res } = curItem(); res.status = res.status === b.dataset.s ? 'pending' : b.dataset.s; if (res.status === 'done') res.sets.forEach(s => { if (s.reps != null || s.time != null) s.done = true; }); saveRun(); if (res.status !== 'pending') { S.step++; } render(); window.scrollTo(0, 0); },
-  'am-timer': () => { wakeAudio(); const b = curBlock(); const t = timers[b.id]; if (t.running) { t.running = false; t.left = Math.max(0, t.end - Date.now()); } else { const fresh = !t.left || t.left === (b.timeLimitMin || 0) * 60000; if (!t.left) t.left = (b.timeLimitMin || 0) * 60000; t.end = Date.now() + t.left; t.running = true; t.lastBeep = -1; if (fresh) cue('work', 'Comienza el AMRAP'); } keepAwake(anyTimerRunning()); render(); },
+  'am-timer': () => { wakeAudio(); const b = curBlock(); const t = timers[b.id]; if (t.running) { t.running = false; t.left = Math.max(0, t.end - Date.now()); } else { const fresh = !t.left || t.left === (b.timeLimitMin || 0) * 60000; if (!t.left) t.left = (b.timeLimitMin || 0) * 60000; t.end = Date.now() + t.left; t.running = true; t.lastBeep = -1; t.lastTick = Math.ceil(t.left / 1000); if (fresh) cue('work', 'Comienza el AMRAP'); } keepAwake(anyTimerRunning()); render(); },
   'am-reset': () => { const b = curBlock(); timers[b.id] = { left: (b.timeLimitMin || 0) * 60000, running: false, end: 0 }; render(); },
   round: b => { const bl = curBlock(); const br = S.run.blockResults[bl.id]; br.rounds = Math.max(0, (br.rounds || 0) + +b.dataset.d); if (br.rounds > 0) bl.items.forEach(it => { const r = S.run.results[it.id]; if (r && r.status === 'pending') r.status = 'done'; }); saveRun(); render(); },
   'am-it': b => { const r = S.run.results[b.dataset.id]; r.status = r.status === b.dataset.s ? 'pending' : b.dataset.s; saveRun(); render(); },
@@ -1057,7 +1067,7 @@ function curStep() { return stepsOf(S.run.snapshot)[S.step]; }
 function curItem() { const s = curStep(); return { b: s.b, it: s.it, res: S.run.results[s.it.id] }; }
 function curBlock() { return curStep().b; }
 function startRest(sec, kind = 'rest', silent) {
-  wakeAudio(); rest = { end: Date.now() + sec * 1000, kind, lastBeep: -1 }; let bar = $('#restbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'restbar'; document.body.appendChild(bar); }
+  wakeAudio(); rest = { end: Date.now() + sec * 1000, kind, lastBeep: -1, lastTick: Math.ceil(sec) }; let bar = $('#restbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'restbar'; document.body.appendChild(bar); }
   bar.className = 'restbar ' + kind; bar.innerHTML = `<span>${kind === 'pause' ? 'Pausa' : 'Descanso'} <b>${fmtDur(sec)}</b></span><button class="btn sm" data-act="skip-rest">Saltar</button>`;
   if (!silent) cue(kind); keepAwake(true);
 }
