@@ -215,3 +215,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums;white-space:now
 .meso thead th{background:var(--floor);color:var(--chalk);font-family:'Barlow Condensed',sans-serif;font-size:15px;letter-spacing:.03em}
 .meso tbody th{position:sticky;left:0;background:var(--panel);font-weight:600}
 .linkish{background:none;border:0;padding:0;color:inherit;font:inherit;text-align:start;text-decoration:underline;text-decoration-color:var(--sig);text-underline-offset:3px;cursor:pointer}
+.restbar.rest{background:#1f6b45}
+.restbar.pause{background:#2b5c8a}
+.ph-pause .clkface{background:#2b5c8a}
+.sndrow .btn{min-width:0}

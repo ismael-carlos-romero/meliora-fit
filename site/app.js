@@ -497,8 +497,8 @@ let timers = {}; let rest = null;
 function tick() {
   clockTick();
   const el = $('#elapsed'); if (el && S.run) el.textContent = fmtDur((Date.now() - Date.parse(S.run.startedAt)) / 1000);
-  for (const [bid, t] of Object.entries(timers)) { if (t.running) { t.left = Math.max(0, t.end - Date.now()); if (!t.left) { t.running = false; toast('¡Tiempo! Registrá tus vueltas.', 4000); } const c = $('#amclock-' + bid); if (c) c.textContent = fmtDur(t.left / 1000); } }
-  if (rest) { const left = Math.max(0, rest.end - Date.now()); const rb = $('#restbar b'); if (rb) rb.textContent = fmtDur(left / 1000); if (!left) { rest = null; const r = $('#restbar'); r && r.remove(); toast('Descanso terminado'); } }
+  for (const [bid, t] of Object.entries(timers)) { if (t.running) { t.left = Math.max(0, t.end - Date.now()); const sl = Math.ceil(t.left / 1000); if (sl <= 3 && sl > 0 && t.lastBeep !== sl) { t.lastBeep = sl; cue('count'); } if (!t.left) { t.running = false; toast('¡Tiempo! Registrá tus vueltas.', 4000); const bl = S.run && S.run.snapshot.blocks.find(x => x.id === bid); if (bl && bl.restAfterSec) { cue('done', 'Tiempo. Pausa'); setTimeout(() => startRest(bl.restAfterSec, 'pause', true), 1200); } else cue('done', 'Tiempo'); keepAwake(anyTimerRunning()); } const c = $('#amclock-' + bid); if (c) c.textContent = fmtDur(t.left / 1000); } }
+  if (rest) { const left = Math.max(0, rest.end - Date.now()); const rb = $('#restbar b'); if (rb) rb.textContent = fmtDur(left / 1000); const sl = Math.ceil(left / 1000); if (sl <= 3 && sl > 0 && rest.lastBeep !== sl) { rest.lastBeep = sl; cue('count'); } if (!left) { const k = rest.kind; rest = null; const r = $('#restbar'); r && r.remove(); cue('work', 'A entrenar'); toast(k === 'pause' ? 'Pausa terminada: seguí con el próximo bloque' : 'Descanso terminado'); keepAwake(anyTimerRunning()); } }
 }
 function viewTrain(main) {
   if (!S.run) {
@@ -544,7 +544,7 @@ function stepAmrap({ b }) {
     ${b.items.map(it => { const e = exById(it.exId, it.exName); const r = S.run.results[it.id] || {}; return `<div class="amitem"><img src="${imgOf(e)}" alt=""><div><b>${esc(e.name)}</b><div class="small">${esc(planLine(b, it))} · ${videoHtml(e)}</div></div>
       <div class="row" style="gap:4px"><button class="btn sm ${r.status === 'done' ? 'go' : ''}" data-act="am-it" data-id="${esc(it.id)}" data-s="done" aria-pressed="${r.status === 'done'}">Hecho</button><button class="btn sm ${r.status === 'skipped' ? 'dark' : ''}" data-act="am-it" data-id="${esc(it.id)}" data-s="skipped" aria-pressed="${r.status === 'skipped'}">Omitir</button></div></div>`; }).join('')}
     <label>Observaciones del bloque<textarea data-bres="note">${esc(br.note || '')}</textarea></label>
-    ${b.restAfterSec ? `<p class="small mute">Al terminar: pausa de ${esc(b.restAfterSec / 60)} min.</p>` : ''}${navHtml()}`;
+    ${b.restAfterSec ? `<p class="small mute">Al terminar: pausa de ${esc(b.restAfterSec / 60)} min (arranca sola con aviso cuando se acaba el AMRAP). <button class="btn sm" data-act="start-pause" data-s="${esc(b.restAfterSec)}">Iniciar pausa ahora</button></p>` : ''}${navHtml()}`;
 }
 function runCounts(run) { let done = 0, skip = 0, tot = 0; run.snapshot.blocks.forEach(b => b.items.forEach(it => { tot++; const s = (run.results[it.id] || {}).status; if (s === 'done') done++; else if (s === 'skipped') skip++; })); return { done, skip, tot }; }
 function stepEnd() {
@@ -734,10 +734,43 @@ const CLK = {
   iv: { name: 'Tabata', work: 20, rest: 10, rounds: 8, prep: 10, seq: null, sets: 1, setRest: 0, steps: [], idx: -1, run: false, phase: 'idle', round: 0, left: 0, end: 0, lastBeep: -1 }
 };
 let audio = null;
-function beep(freq = 880, ms = 160) {
+function beep(freq = 880, ms = 160, quiet) {
   try { if (!audio) return; const o = audio.createOscillator(), g = audio.createGain(); o.frequency.value = freq; o.connect(g); g.connect(audio.destination); g.gain.setValueAtTime(0.25, audio.currentTime); g.gain.exponentialRampToValueAtTime(0.001, audio.currentTime + ms / 1000); o.start(); o.stop(audio.currentTime + ms / 1000); } catch (e) { }
-  try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { }
+  if (!quiet) try { navigator.vibrate && navigator.vibrate(ms); } catch (e) { }
 }
+/* Señales de etapa: tono + vibración + voz, distintas para trabajo, descanso y pausa. */
+const SND = Object.assign({ beep: true, voice: true }, (() => { try { return JSON.parse(localStorage.getItem('meliora.sound') || '{}'); } catch (e) { return {}; } })());
+const saveSnd = () => { try { localStorage.setItem('meliora.sound', JSON.stringify(SND)); } catch (e) { } };
+const CUES = {
+  prep: { tones: [[660, 120, 0]], vib: [120], say: 'Preparate' },
+  work: { tones: [[988, 110, 0], [988, 110, 170], [1319, 260, 340]], vib: [200, 80, 200, 80, 300], say: 'Trabajo' },
+  rest: { tones: [[523, 520, 0]], vib: [600], say: 'Descanso' },
+  pause: { tones: [[784, 220, 0], [523, 420, 260], [784, 220, 820], [523, 420, 1080]], vib: [300, 150, 300, 150, 300], say: 'Pausa' },
+  count: { tones: [[740, 90, 0]], vib: [60] },
+  done: { tones: [[784, 160, 0], [988, 160, 180], [1319, 420, 360]], vib: [200, 100, 200, 100, 600], say: 'Terminado' }
+};
+let voiceES = null;
+function pickVoice() { try { const v = speechSynthesis.getVoices(); voiceES = v.find(x => /es[-_](AR|419|US|MX)/i.test(x.lang)) || v.find(x => /^es/i.test(x.lang)) || null; } catch (e) { } }
+try { speechSynthesis.onvoiceschanged = pickVoice; pickVoice(); } catch (e) { }
+function speak(text) {
+  if (!SND.voice || !text) return;
+  try { const u = new SpeechSynthesisUtterance(text); u.lang = voiceES ? voiceES.lang : 'es-AR'; if (voiceES) u.voice = voiceES; u.rate = 1.05; speechSynthesis.cancel(); speechSynthesis.speak(u); } catch (e) { }
+}
+function cue(kind, say) {
+  const c = CUES[kind]; if (!c) return;
+  (window.__melioraCues = window.__melioraCues || []).push(kind + (say ? ':' + say : ''));
+  if (SND.beep) c.tones.forEach(([f, ms, at]) => setTimeout(() => beep(f, ms, true), at));
+  try { navigator.vibrate && navigator.vibrate(c.vib); } catch (e) { }
+  if (kind !== 'count') speak(say === undefined ? c.say : say);
+}
+let wakeLock = null;
+async function keepAwake(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    else if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch (e) { }
+}
+function anyTimerRunning() { return CLK.iv.run || CLK.tm.run || CLK.sw.run || !!rest || Object.values(timers).some(t => t.running); }
 function wakeAudio() { try { if (!audio) audio = new (window.AudioContext || window.webkitAudioContext)(); if (audio.state === 'suspended') audio.resume(); } catch (e) { } }
 const userPresets = () => ((S.clocks && S.clocks.presets) || []);
 const fmtClock = ms => { const t = Math.max(0, Math.ceil(ms / 1000)); return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`; };
@@ -790,11 +823,12 @@ function clockHtml(inSheet) {
       <div class="row" style="margin-top:10px"><input data-clk="pname" placeholder="Nombre para guardar (ej.: Mi HIIT 45/15)" maxlength="30" class="grow" style="width:auto"><button class="btn sm" data-act="iv-save">Guardar reloj</button></div>
       ${userPresets().length ? `<p class="small mute" style="margin-top:6px">Tus relojes: ${userPresets().map(p => `${esc(p.name)} <button class="btn sm ghost" data-act="iv-del" data-id="${esc(p.id)}" aria-label="Borrar ${esc(p.name)}">✕</button>`).join(' ')}</p>` : ''}`;
   }
-  const phaseCls = m === 'interval' ? 'ph-' + iv.phase : '';
+  const curSt = iv.steps[iv.idx]; const phaseCls = m === 'interval' ? 'ph-' + (iv.phase === 'rest' && curSt && /pausa/i.test(curSt.l) ? 'pause' : iv.phase) : '';
   return `<div class="clock-ui ${phaseCls}" id="clk">
     <div class="seg" role="tablist" aria-label="Tipo de reloj" style="display:flex;margin:0 auto 12px;max-width:440px">${[['stop', 'Cronómetro'], ['timer', 'Temporizador'], ['interval', 'Intervalos']].map(([k, l]) => `<button role="tab" aria-selected="${m === k}" class="grow ${m === k ? 'on' : ''}" data-act="clk-mode" data-m="${k}">${l}</button>`).join('')}</div>
     <div class="clkface"><div class="clkdisp" id="clk-disp" aria-live="off">${disp}</div><div class="clksub" id="clk-sub">${esc(sub)}</div>${m === 'interval' && iv.phase !== 'idle' ? `<div class="bar" style="margin-top:10px"><i id="clk-bar" style="width:0%"></i></div>` : ''}</div>
-    <div class="row" style="justify-content:center;margin:14px 0">${ctr}</div>${cfg}</div>`;
+    <div class="row" style="justify-content:center;margin:14px 0">${ctr}</div>
+    <div class="row sndrow" style="justify-content:center;margin:-4px 0 12px"><button class="btn sm ${SND.beep ? 'dark' : ''}" data-act="snd" data-k="beep" aria-pressed="${SND.beep}">${SND.beep ? '🔊' : '🔈'} Sonidos</button><button class="btn sm ${SND.voice ? 'dark' : ''}" data-act="snd" data-k="voice" aria-pressed="${SND.voice}">🗣 Voz</button><button class="btn sm ghost" data-act="snd-test">Probar sonidos</button></div>${cfg}</div>`;
 }
 function renderClock() { const box = $('#clockbox'); if (box) box.innerHTML = clockHtml(); const sh = $('#sheet .clocksheet'); if (sh) sh.innerHTML = clockHtml(true); }
 function viewClock(main) {
@@ -805,13 +839,15 @@ function ivStartPhase(phase, now) {
   const iv = CLK.iv; iv.phase = phase;
   const dur = phase === 'prep' ? iv.prep : 0;
   iv.end = now + dur * 1000; iv.left = dur * 1000; iv.lastBeep = -1;
-  if (phase === 'done') { iv.idx = iv.steps.length; beep(1046, 200); setTimeout(() => beep(1318, 400), 250); }
+  if (phase === 'prep') cue('prep');
+  if (phase === 'done') { iv.idx = iv.steps.length; cue('done'); }
 }
 function ivGoStep(i, now) {
   const iv = CLK.iv; const st = iv.steps[i];
   if (!st) { ivStartPhase('done', now); iv.run = false; return; }
   iv.idx = i; iv.phase = st.k; iv.round = st.round; iv.end = now + st.s * 1000; iv.left = st.s * 1000; iv.lastBeep = -1;
-  if (st.k === 'work') beep(1046, 300); else beep(523, 300);
+  const isPause = /pausa/i.test(st.l); const generic = st.l === 'Trabajo' || st.l === 'Descanso';
+  cue(st.k === 'work' ? 'work' : isPause ? 'pause' : 'rest', generic ? undefined : st.l);
 }
 function ivElapsed(iv, now) { let e = 0; for (let i = 0; i < iv.idx && i < iv.steps.length; i++) e += iv.steps[i].s * 1000; const st = iv.steps[iv.idx]; if (st && iv.phase !== 'prep') e += st.s * 1000 - (iv.run ? iv.end - now : iv.left); return e; }
 function clockTick() {
@@ -820,9 +856,11 @@ function clockTick() {
     let guard = 0;
     while (iv.run && now >= iv.end && guard++ < 2000) { if (iv.phase === 'prep') ivGoStep(0, iv.end); else ivGoStep(iv.idx + 1, iv.end); changed = true; }
     const secLeft = Math.ceil((iv.end - now) / 1000);
-    if (iv.run && secLeft <= 3 && secLeft > 0 && iv.lastBeep !== secLeft) { iv.lastBeep = secLeft; beep(660, 90); }
+    if (iv.run && secLeft <= 3 && secLeft > 0 && iv.lastBeep !== secLeft) { iv.lastBeep = secLeft; cue('count'); }
   }
-  const tm = CLK.tm; if (tm.run && now >= tm.end) { tm.run = false; tm.left = 0; changed = true; beep(1046, 250); setTimeout(() => beep(1046, 250), 350); setTimeout(() => beep(1318, 500), 700); toast('¡Tiempo!'); }
+  const tm = CLK.tm;
+  if (tm.run) { const sl = Math.ceil((tm.end - now) / 1000); if (sl <= 3 && sl > 0 && tm.lastBeep !== sl) { tm.lastBeep = sl; cue('count'); } }
+  if (tm.run && now >= tm.end) { tm.run = false; tm.left = 0; changed = true; cue('done', 'Tiempo'); toast('¡Tiempo!'); keepAwake(anyTimerRunning()); }
   if (!$('#clk')) return;
   if (changed) { renderClock(); return; }
   const d = $('#clk-disp'); if (!d) return;
@@ -836,15 +874,17 @@ function clockTick() {
 function openClockSheet() { openSheet(`<div class="shead"><h3>Reloj</h3><button class="btn sm" data-act="close-sheet">Cerrar</button></div><div class="clocksheet">${clockHtml(true)}</div>`); }
 Object.assign(ACT_EXTRA, {
   'clk-mode': b => { CLK.mode = b.dataset.m; renderClock(); },
+  'snd': b => { const k = b.dataset.k; SND[k] = !SND[k]; saveSnd(); renderClock(); },
+  'snd-test': () => { wakeAudio(); cue('work'); setTimeout(() => cue('rest'), 1600); setTimeout(() => cue('pause'), 3200); },
   'open-clock': () => openClockSheet(),
   'sw-go': () => { const sw = CLK.sw; if (sw.run) { sw.acc += Date.now() - sw.start; sw.run = false; } else { sw.start = Date.now(); sw.run = true; } renderClock(); },
   'sw-lap': () => { const sw = CLK.sw; sw.laps.push(sw.acc + Date.now() - sw.start); renderClock(); },
   'sw-reset': () => { CLK.sw = { run: false, start: 0, acc: 0, laps: [] }; renderClock(); },
   'tm-set': b => { const tm = CLK.tm; tm.set = +b.dataset.s; tm.left = tm.set * 1000; tm.run = false; renderClock(); },
-  'tm-go': () => { wakeAudio(); const tm = CLK.tm; if (tm.run) { tm.left = Math.max(0, tm.end - Date.now()); tm.run = false; } else { if (!tm.left) tm.left = tm.set * 1000; tm.end = Date.now() + tm.left; tm.run = true; } renderClock(); },
+  'tm-go': () => { wakeAudio(); setTimeout(() => keepAwake(anyTimerRunning()), 0); const tm = CLK.tm; tm.lastBeep = -1; if (tm.run) { tm.left = Math.max(0, tm.end - Date.now()); tm.run = false; } else { if (!tm.left) tm.left = tm.set * 1000; tm.end = Date.now() + tm.left; tm.run = true; } renderClock(); },
   'tm-reset': () => { const tm = CLK.tm; tm.run = false; tm.left = tm.set * 1000; renderClock(); },
   'iv-preset': b => { const p = ivClocks().find(x => x.id === b.dataset.id); if (!p) return; loadIv(p); renderClock(); },
-  'iv-go': () => { wakeAudio(); const iv = CLK.iv; if (iv.run) { iv.left = Math.max(0, iv.end - Date.now()); iv.run = false; } else if (iv.phase === 'idle' || iv.phase === 'done') { iv.steps = buildSteps(iv); iv.idx = -1; iv.round = 0; iv.run = true; if (!iv.steps.length) { iv.run = false; toast('Configurá al menos un tiempo de trabajo'); } else if (iv.prep > 0) ivStartPhase('prep', Date.now()); else ivGoStep(0, Date.now()); } else { iv.end = Date.now() + iv.left; iv.run = true; } renderClock(); },
+  'iv-go': () => { wakeAudio(); setTimeout(() => keepAwake(anyTimerRunning()), 0); const iv = CLK.iv; if (iv.run) { iv.left = Math.max(0, iv.end - Date.now()); iv.run = false; } else if (iv.phase === 'idle' || iv.phase === 'done') { iv.steps = buildSteps(iv); iv.idx = -1; iv.round = 0; iv.run = true; if (!iv.steps.length) { iv.run = false; toast('Configurá al menos un tiempo de trabajo'); } else if (iv.prep > 0) ivStartPhase('prep', Date.now()); else ivGoStep(0, Date.now()); } else { iv.end = Date.now() + iv.left; iv.run = true; } renderClock(); },
   'iv-reset': () => { Object.assign(CLK.iv, { run: false, phase: 'idle', round: 0, idx: -1 }); renderClock(); },
   'iv-save': async () => { const iv = CLK.iv; const name = ($('[data-clk=pname]') || {}).value || `${iv.work}/${iv.rest} ×${iv.rounds}`; const p = { id: 'u' + gid(), name: name.trim().slice(0, 30), work: iv.work, rest: iv.rest, rounds: iv.rounds }; if (iv.seq) p.seq = iv.seq; if (iv.sets > 1) { p.sets = iv.sets; p.setRest = iv.setRest; } const list = userPresets().concat([p]); try { await write(userCol().doc('clocks'), { kind: 'clocks', presets: list }); S.clocks = { presets: list }; iv.name = p.name; toast('Reloj guardado'); renderClock(); } catch (e) { } },
   'iv-del': async b => { const list = userPresets().filter(p => p.id !== b.dataset.id); try { await write(userCol().doc('clocks'), { kind: 'clocks', presets: list }); S.clocks = { presets: list }; renderClock(); } catch (e) { } }
@@ -996,12 +1036,13 @@ const ACT = {
   'set-ok': b => { const { it, res } = curItem(); const s = res.sets[+b.dataset.k]; s.done = !s.done; if (res.sets.every(x => x.done)) res.status = 'done'; else if (res.status === 'done') res.status = 'pending'; saveRun(); render(); if (s.done && it.rest && !res.sets.every(x => x.done)) startRest(it.rest); },
   'add-set': () => { const { it, res } = curItem(); const l = res.sets[res.sets.length - 1] || {}; res.sets.push({ reps: l.reps ?? it.reps ?? null, load: l.load ?? it.load ?? null, time: l.time ?? it.time ?? null, done: false }); saveRun(); render(); },
   'it-status': b => { const { res } = curItem(); res.status = res.status === b.dataset.s ? 'pending' : b.dataset.s; if (res.status === 'done') res.sets.forEach(s => { if (s.reps != null || s.time != null) s.done = true; }); saveRun(); if (res.status !== 'pending') { S.step++; } render(); window.scrollTo(0, 0); },
-  'am-timer': () => { const b = curBlock(); const t = timers[b.id]; if (t.running) { t.running = false; t.left = Math.max(0, t.end - Date.now()); } else { if (!t.left) t.left = (b.timeLimitMin || 0) * 60000; t.end = Date.now() + t.left; t.running = true; } render(); },
+  'am-timer': () => { wakeAudio(); const b = curBlock(); const t = timers[b.id]; if (t.running) { t.running = false; t.left = Math.max(0, t.end - Date.now()); } else { const fresh = !t.left || t.left === (b.timeLimitMin || 0) * 60000; if (!t.left) t.left = (b.timeLimitMin || 0) * 60000; t.end = Date.now() + t.left; t.running = true; t.lastBeep = -1; if (fresh) cue('work', 'Comienza el AMRAP'); } keepAwake(anyTimerRunning()); render(); },
   'am-reset': () => { const b = curBlock(); timers[b.id] = { left: (b.timeLimitMin || 0) * 60000, running: false, end: 0 }; render(); },
   round: b => { const bl = curBlock(); const br = S.run.blockResults[bl.id]; br.rounds = Math.max(0, (br.rounds || 0) + +b.dataset.d); if (br.rounds > 0) bl.items.forEach(it => { const r = S.run.results[it.id]; if (r && r.status === 'pending') r.status = 'done'; }); saveRun(); render(); },
   'am-it': b => { const r = S.run.results[b.dataset.id]; r.status = r.status === b.dataset.s ? 'pending' : b.dataset.s; saveRun(); render(); },
   finish: () => finishRun(),
-  'skip-rest': () => { rest = null; const r = $('#restbar'); r && r.remove(); },
+  'skip-rest': () => { rest = null; const r = $('#restbar'); r && r.remove(); keepAwake(anyTimerRunning()); },
+  'start-pause': b => startRest(+b.dataset.s, 'pause'),
   'hist-open': b => { S.hist = { mode: 'detail', id: b.dataset.id, cmp: S.hist.cmp }; if (S.view !== 'historial') { location.hash = '#historial'; return; } render(); window.scrollTo(0, 0); },
   'hist-back': () => { S.hist.mode = 'list'; render(); },
   'hist-cmp': () => { S.hist.mode = 'compare'; render(); },
@@ -1015,9 +1056,13 @@ function mvItem(b, d) { const f = findItem(S.draft, b.closest('[data-item]').dat
 function curStep() { return stepsOf(S.run.snapshot)[S.step]; }
 function curItem() { const s = curStep(); return { b: s.b, it: s.it, res: S.run.results[s.it.id] }; }
 function curBlock() { return curStep().b; }
-function startRest(sec) { rest = { end: Date.now() + sec * 1000 }; let bar = $('#restbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'restbar'; bar.className = 'restbar'; document.body.appendChild(bar); } bar.innerHTML = `<span>Descanso <b>${fmtDur(sec)}</b></span><button class="btn sm" data-act="skip-rest">Saltar</button>`; }
+function startRest(sec, kind = 'rest', silent) {
+  wakeAudio(); rest = { end: Date.now() + sec * 1000, kind, lastBeep: -1 }; let bar = $('#restbar'); if (!bar) { bar = document.createElement('div'); bar.id = 'restbar'; document.body.appendChild(bar); }
+  bar.className = 'restbar ' + kind; bar.innerHTML = `<span>${kind === 'pause' ? 'Pausa' : 'Descanso'} <b>${fmtDur(sec)}</b></span><button class="btn sm" data-act="skip-rest">Saltar</button>`;
+  if (!silent) cue(kind); keepAwake(true);
+}
 
-document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; const f = ACT[b.dataset.act]; if (f) { e.preventDefault(); f(b, e); } });
+document.addEventListener('click', e => { const b = e.target.closest('[data-act]'); if (!b || b.disabled) return; if (!audio) wakeAudio(); const f = ACT[b.dataset.act]; if (f) { e.preventDefault(); f(b, e); } });
 document.addEventListener('keydown', e => { const g = e.target.closest && e.target.closest('.rg'); if (g && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); g.dispatchEvent(new MouseEvent('click', { bubbles: true })); } if (e.key === 'Escape' && !$('#sheet').hidden) closeSheet(); });
 document.addEventListener('click', e => { const g = e.target.closest('.rg'); if (!g) return; const r = g.dataset.region; S.mapSel = S.mapSel && S.mapSel.t === 'region' && S.mapSel.r === r ? null : { t: 'region', r }; rerenderMapAny(); });
 document.addEventListener('input', e => {
