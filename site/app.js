@@ -123,7 +123,7 @@ function onData(kind) {
 }
 function route() {
   const h = (location.hash || '#inicio').slice(1);
-  S.view = ['inicio', 'armar', 'entrenar', 'historial', 'admin', 'agenda', 'reloj', 'metodos'].includes(h) ? h : 'inicio';
+  S.view = ['inicio', 'biblioteca', 'armar', 'entrenar', 'historial', 'admin', 'agenda', 'reloj', 'metodos'].includes(h) ? h : 'inicio';
   if (S.view === 'admin' && !S.canEdit) S.view = 'inicio';
   $$('#tabs a').forEach(a => a.classList.toggle('on', a.dataset.tab === S.view));
   closeSheet();
@@ -134,7 +134,7 @@ function render() {
   const main = $('#main');
   if (!S.loadedUser) { main.innerHTML = '<section class="band loading"><p>Cargando tus datos…</p></section>'; return; }
   if (!S.profile) return viewOnboarding(main);
-  ({ inicio: viewHome, armar: viewBuilder, entrenar: viewTrain, historial: viewHistory, admin: viewAdmin, agenda: viewAgenda, reloj: viewClock, metodos: viewMethods }[S.view] || viewHome)(main);
+  ({ inicio: viewHome, biblioteca: viewLibrary, armar: viewBuilder, entrenar: viewTrain, historial: viewHistory, admin: viewAdmin, agenda: viewAgenda, reloj: viewClock, metodos: viewMethods }[S.view] || viewHome)(main);
 }
 
 /* ---------- Registro (perfil) ---------- */
@@ -221,7 +221,7 @@ function setDraft(d) { S.draft = d; S.dirty = !d.id; S.target = d.blocks[0] && d
 
 function viewBuilder(main) {
   if (!S.draft) {
-    main.innerHTML = `<section class="band"><h1>Armar entrenamiento</h1><p>Empezá desde cero, duplicá una plantilla por objetivo o abrí una de tus rutinas.</p>
+    main.innerHTML = `<section class="band"><h1>Sesiones personalizadas</h1><p>Armá tu sesión por bloques (entrada en calor, core, fuerza…), sumá ejercicios desde la <a href="#biblioteca">Biblioteca</a> y movelos entre bloques. También podés duplicar una plantilla o abrir una de tus rutinas.</p>
     <div class="row" style="margin-bottom:18px"><button class="btn go" data-act="new-draft">Empezar desde cero</button></div>
     ${S.routines.length ? `<h2>Mis rutinas</h2><div class="cards">${S.routines.map(routineCard).join('')}</div>` : ''}
     <h2 style="margin-top:22px">Plantillas por objetivo</h2>${allTpls().length ? `<div class="cards">${allTpls().map(tplCard).join('')}</div>` : '<p class="empty">Todavía no hay plantillas importadas.</p>'}</section>`;
@@ -234,7 +234,9 @@ function viewBuilder(main) {
     <div id="metricrow"></div>
     <p class="small mute" style="margin-top:8px">${r ? `Versión ${r.version || 1}. Si cambiás ejercicios, formato o tiempos de un bloque después de entrenar, se guarda como versión nueva y el historial anterior se conserva.` : d.fromTemplate ? 'Copia de una plantilla: los cambios son solo tuyos.' : 'Rutina nueva.'}</p>
     <div class="bgrid"><aside class="lib card" id="lib" aria-label="Biblioteca de ejercicios"></aside><div><div id="blocks"></div>
-      <div class="row"><button class="btn" data-act="add-block" data-type="series">+ Bloque de series</button><button class="btn" data-act="add-block" data-type="amrap">+ Bloque AMRAP</button></div></div>
+      <div class="card addblk"><h3>Agregar bloque</h3><div class="filters"><label class="full">Nombre<input id="nb-name" list="nb-list" placeholder="Ej.: Fuerza" value="${esc(BLOCK_NAMES[Math.min(d.blocks.length, BLOCK_NAMES.length - 1)])}"><datalist id="nb-list">${BLOCK_NAMES.map(n => `<option value="${esc(n)}">`).join('')}</datalist></label></div>
+        <div class="chips" style="margin:6px 0">${BLOCK_NAMES.map(n => `<button class="btn sm" data-act="nb-pick" data-n="${esc(n)}">${esc(n)}</button>`).join('')}</div>
+        <div class="row"><button class="btn" data-act="add-block" data-type="series">+ Bloque de series</button><button class="btn" data-act="add-block" data-type="amrap">+ Bloque AMRAP</button>${d.blocks.every(b => !b.items.length) ? '<button class="btn ghost" data-act="blk-plan">Usar estructura de 8 bloques</button>' : ''}</div></div></div>
       <aside class="mapcol" id="mapcol" aria-label="Mapa muscular"></aside></div>
     <div class="savebar"><span class="small mute grow" id="dirty"></span>${d.id ? '<button class="btn ghost" data-act="del-routine">Eliminar</button>' : ''}<button class="btn dark" data-act="save">Guardar</button><button class="btn go" data-act="save-start">Comenzar sesión</button></div>
   </section>`;
@@ -251,6 +253,31 @@ function renderMetric() {
   $('#munit').oninput = e => { m.unit = e.target.value; markDirty(); };
 }
 function markDirty(v = true) { S.dirty = v; const el = $('#dirty'); if (el) el.textContent = v ? 'Cambios sin guardar' : 'Guardado'; }
+
+/* Sección Biblioteca: todos los ejercicios con filtros, ficha y «Agregar a mi sesión». */
+const originLabel = e => (e.tags || []).includes('Yoga') ? 'Yoga' : e.img ? 'Plenitud Física' : e.origin === 'biblioteca' ? 'Biblioteca' : 'Planilla';
+function viewLibrary(main) {
+  main.innerHTML = `<section class="band"><h1>Biblioteca de ejercicios</h1><p class="mute">Buscá por nombre, músculo, zona, patrón o equipamiento. Tocá «Agregar a mi sesión» y seguí armando en <a href="#armar">Sesiones</a>.</p>
+    ${S.draft ? `<div class="notice row"><div class="grow small">Agregando a <b>${esc(S.draft.name)}</b> · bloque <b>${esc((S.draft.blocks.find(b => b.id === S.target) || S.draft.blocks[0] || {}).name || '')}</b></div><a class="btn sm" href="#armar">Ver sesión</a></div>` : ''}
+    <div id="libv"></div></section>`;
+  renderLib();
+}
+function libViewHtml() {
+  const o = libOptions(); const f = S.filters; const list = filterEx(); const d = S.draft;
+  const sel = (id, label, opts, v) => `<label>${label}<select data-filter="${id}"><option value="">Todos</option>${opts.map(x => `<option ${I.norm(x) === I.norm(v) ? 'selected' : ''}>${esc(x)}</option>`).join('')}</select></label>`;
+  return `<div class="filters libvf"><label class="full">Buscar<input type="search" data-filter="q" placeholder="Nombre, músculo, patrón…" value="${esc(f.q)}"></label>
+  ${sel('musc', 'Músculo', o.mus, f.musc)}${sel('zone', 'Zona corporal', o.zon, f.zone)}${sel('pat', 'Patrón', o.pat, f.pat)}${sel('eq', 'Equipamiento', o.eq, f.eq)}
+  ${d && d.blocks.length ? `<label class="full">Agregar al bloque<select data-target>${d.blocks.map((b, i) => `<option value="${esc(b.id)}" ${b.id === S.target ? 'selected' : ''}>${i + 1}. ${esc(b.name)}</option>`).join('')}</select></label>` : ''}</div>
+  <p class="libcount">${list.length} ejercicios${list.length ? '' : '. Probá con otro filtro.'}</p>
+  <div class="libgrid">${list.slice(0, S.libLimit).map(e => `<article class="card lcard"><img src="${imgOf(e)}" alt="" loading="lazy"><div>
+    <h3>${esc(e.name)}</h3><div class="chips"><span class="chip">${esc(originLabel(e))}</span>${e.zone ? `<span class="chip sig">${esc(cap(e.zone))}</span>` : ''}</div>
+    <dl class="kv small">${e.pattern ? `<dt>Patrón</dt><dd>${esc(e.pattern)}</dd>` : ''}<dt>Músculos</dt><dd>${e.pending ? '<span class="chip warn">Clasificación pendiente</span>' : esc((e.muscles || []).join(', '))}</dd>${(e.secondary || []).length ? `<dt>Secundarias</dt><dd>${esc(e.secondary.join(', '))}</dd>` : ''}<dt>Equipo</dt><dd>${esc(eqText(e))}</dd></dl>
+    <div class="acts">${videoHtml(e)}<button class="btn sm go" data-act="lib-add" data-ex="${esc(e.id)}">Agregar a mi sesión</button></div></div></article>`).join('')}</div>
+  ${list.length > S.libLimit ? `<button class="btn" style="width:100%;margin-top:10px" data-act="more-lib">Mostrar más (${list.length - S.libLimit})</button>` : ''}`;
+}
+/* Nombres de bloque sugeridos (estructura de Plenitud Física). */
+const BLOCK_NAMES = ['Entrada en calor', 'Movilidad articular', 'Yoga y flexibilidad', 'Gimnasia deportiva', 'Core', 'Fuerza', 'Potencia', 'Resistencia muscular', 'AMRAP metabólico', 'Cardio', 'Vuelta a la calma'];
+const BLOCK_PLAN = [['Entrada en calor', 'series'], ['Gimnasia deportiva', 'amrap', 5], ['Core', 'amrap', 5], ['Fuerza', 'series'], ['Potencia', 'series'], ['Resistencia muscular', 'amrap', 20], ['Cardio', 'series'], ['Vuelta a la calma', 'series']];
 
 /* Biblioteca con búsqueda y filtros */
 function libOptions() {
@@ -288,7 +315,8 @@ function libHtml(inSheet) {
   ${list.length > S.libLimit ? `<button class="btn" style="width:100%;margin-top:10px" data-act="more-lib">Mostrar más (${list.length - S.libLimit})</button>` : ''}`;
 }
 function renderLib() {
-  const box = $('#lib'); if (box) box.innerHTML = libHtml(false);
+  const lv = $('#libv'); if (lv) lv.innerHTML = libViewHtml();
+  const box = $('#lib'); if (box && S.draft) box.innerHTML = libHtml(false);
   const sh = $('#sheet .libsheet'); if (sh) sh.innerHTML = libHtml(true);
 }
 function openLibSheet(blockId) {
@@ -330,6 +358,7 @@ function renderBlocks() {
     <div style="padding:0 10px 10px"><button class="btn" style="width:100%" data-act="open-lib">+ Agregar ejercicio</button></div></section>`).join('') || '<p class="empty">La rutina no tiene bloques. Agregá uno.</p>';
 }
 function findItem(d, itemId) { for (const b of d.blocks) { const i = b.items.findIndex(x => x.id === itemId); if (i >= 0) return { b, i, it: b.items[i] }; } return null; }
+const renderBuilderTail = () => { S.dirty = true; render(); };
 function structural() { renderBlocks(); renderMap(); markDirty(); if ($('#lib') && !isDesk()) { } else renderLib(); }
 function addEx(exId, blockId, index) {
   const d = S.draft; const b = d.blocks.find(x => x.id === (blockId || S.target)) || d.blocks[0];
@@ -1047,7 +1076,10 @@ const ACT = {
   start: b => { const r = S.routines.find(x => x.id === b.dataset.id); if (r) startSession(r); },
   resume: () => { const a = activeSession(); if (a) resume(a); },
   discard: async () => { const a = activeSession(); if (!a) return; if (await ask('Descartar sesión', 'Se borra el avance de esta sesión sin terminar.', 'Descartar')) { closed.add(a._id); try { await write(userCol().doc(a._id), null, 'delete'); await write(userCol().doc('active'), null, 'delete'); toast('Sesión descartada'); } catch (e) { } } },
-  'add-block': b => { const d = S.draft; const nb = newBlock(b.dataset.type, d.blocks.length + 1); d.blocks.push(nb); S.target = nb.id; structural(); },
+  'add-block': b => { const d = S.draft; const nb = newBlock(b.dataset.type, d.blocks.length + 1); const nm = ($('#nb-name') || {}).value; if (nm && nm.trim()) nb.name = nm.trim().slice(0, 60); d.blocks.push(nb); S.target = nb.id; renderBuilderTail(); toast(`Bloque ${d.blocks.length}: ${nb.name}`, 1600); },
+  'nb-pick': b => { const i = $('#nb-name'); if (i) { i.value = b.dataset.n; i.focus(); } },
+  'blk-plan': () => { const d = S.draft; d.blocks = BLOCK_PLAN.map(([n, t, min], i) => { const b = newBlock(t, i + 1); b.name = n; if (min) { b.timeLimitMin = min; b.targetRounds = null; } return b; }); S.target = d.blocks[0].id; renderBuilderTail(); toast('Estructura de 8 bloques lista: agregá ejercicios a cada uno'); },
+  'lib-add': b => { if (!S.draft) { const d = emptyDraft(); d.name = 'Mi sesión'; d.blocks[0].name = 'Entrada en calor'; S.draft = d; S.dirty = true; S.target = d.blocks[0].id; } addEx(b.dataset.ex); const v = $('#main .notice'); if (!v) render(); },
   'blk-up': b => mvBlock(b, -1), 'blk-down': b => mvBlock(b, 1),
   'blk-del': async b => { const d = S.draft; const id = b.closest('[data-block]').dataset.block; const bl = d.blocks.find(x => x.id === id); if (bl.items.length && !(await ask('Quitar bloque', `Se quitan ${bl.items.length} ejercicios del bloque.`, 'Quitar'))) return; d.blocks = d.blocks.filter(x => x.id !== id); if (S.target === id) S.target = d.blocks[0] && d.blocks[0].id; structural(); },
   'blk-type': b => { const bl = S.draft.blocks.find(x => x.id === b.closest('[data-block]').dataset.block); bl.type = b.dataset.type; if (bl.type === 'amrap') { bl.timeLimitMin = bl.timeLimitMin || 8; bl.targetRounds = bl.targetRounds || 4; } structural(); },
@@ -1100,7 +1132,7 @@ document.addEventListener('keydown', e => { const g = e.target.closest && e.targ
 document.addEventListener('click', e => { const g = e.target.closest('.rg'); if (!g) return; const r = g.dataset.region; S.mapSel = S.mapSel && S.mapSel.t === 'region' && S.mapSel.r === r ? null : { t: 'region', r }; rerenderMapAny(); });
 document.addEventListener('input', e => {
   const t = e.target;
-  if (t.dataset.filter) { S.filters[t.dataset.filter] = t.value; S.libLimit = 40; if (t.dataset.filter === 'q') { clearTimeout(ACT.qt); ACT.qt = setTimeout(() => { const pos = t.selectionStart; renderLib(); const n = $(`${t.closest('.libsheet') ? '#sheet' : '#lib'} [data-filter=q]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 200); } else renderLib(); return; }
+  if (t.dataset.filter) { S.filters[t.dataset.filter] = t.value; S.libLimit = 40; if (t.dataset.filter === 'q') { clearTimeout(ACT.qt); const where = t.closest('.libsheet') ? '#sheet' : t.closest('#libv') ? '#libv' : '#lib'; ACT.qt = setTimeout(() => { const pos = t.selectionStart; renderLib(); const n = $(`${where} [data-filter=q]`); if (n) { n.focus(); n.setSelectionRange(pos, pos); } }, 200); } else renderLib(); return; }
   if (t.dataset.f && S.draft) { const f = findItem(S.draft, t.closest('[data-item]').dataset.item); const k = t.dataset.f; if (k === 'note') f.it.note = t.value; else if (k === 'mode') { f.it.mode = t.value; if (t.value === 'time' && f.it.time == null) f.it.time = 30; if (t.value === 'reps' && f.it.reps == null) f.it.reps = 10; renderBlocks(); renderMap(); } else f.it[k] = num(t.value); markDirty(); if (k !== 'note' && k !== 'mode') { clearTimeout(ACT.pt); ACT.pt = setTimeout(renderMap, 400); } return; }
   if (t.dataset.bf && S.draft) { const bl = S.draft.blocks.find(x => x.id === t.closest('[data-block]').dataset.block); const k = t.dataset.bf; if (k === 'name') { bl.name = t.value; } else if (k === 'restAfterMin') bl.restAfterSec = Math.round((num(t.value) || 0) * 60); else bl[k] = num(t.value); markDirty(); if (k !== 'name') { clearTimeout(ACT.pt); ACT.pt = setTimeout(renderMap, 400); } return; }
   if (t.dataset.sf && S.run) { const { res } = curItem(); res.sets[+t.dataset.set][t.dataset.sf] = num(t.value); saveRun(); return; }
