@@ -1,7 +1,7 @@
 /* Meliora Fit · aplicación. Datos: catálogo compartido en catalog/*, datos personales en data/users/<id>/ (privados por usuario). */
 {
 'use strict';
-const I = window.MelioraImporter, M = window.MelioraMuscles;
+const I = window.MelioraImporter, M = window.MelioraMuscles, HY = window.MelioraHybrid || { exercises: {}, templates: [] };
 const SHEET_ID = '1sMYXmSGY8WVKQ_Fa5z4DWCGBnjYWy_YKouFMZrLoc5o';
 const SHEETS_SERVER = 'Google Sheets';
 const $ = (s, r = document) => r.querySelector(s);
@@ -14,7 +14,7 @@ const nowIso = () => new Date().toISOString();
 const PH = 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96"><rect width="96" height="96" fill="#24282c"/><g fill="#ff5a1f"><rect x="14" y="38" width="8" height="20" rx="3"/><rect x="22" y="32" width="9" height="32" rx="3"/><rect x="31" y="45" width="34" height="6" rx="3"/><rect x="65" y="32" width="9" height="32" rx="3"/><rect x="74" y="38" width="8" height="20" rx="3"/></g></svg>');
 const GOALS = { hipertrofia: 'Ganar masa muscular (hipertrofia)', grasa: 'Descenso de grasa corporal', fuerza: 'Fuerza', resistencia: 'Resistencia en circuito', acondicionamiento: 'Acondicionamiento general', movilidad: 'Movilidad, yoga y recuperación' };
 const GOAL_HINT = { hipertrofia: 'Series por bloques con carga y repeticiones medias a altas.', grasa: 'Acondicionamiento full body y circuitos con poco descanso.', fuerza: 'Pocas repeticiones con carga alta y pausas amplias.', resistencia: 'Circuitos AMRAP y trabajo continuo.', acondicionamiento: 'Un poco de todo para moverte mejor.', movilidad: 'Posturas, movilidad articular y descanso activo.' };
-const tplGoal = t => t.format === 'amrap' ? (I.goalTypeOf(t.name) === 'acondicionamiento' ? (t.goalType || 'resistencia') : I.goalTypeOf(t.name)) : I.goalTypeOf(t.objective || t.name);
+const tplGoal = t => t.fixedGoal ? t.fixedGoal : t.format === 'amrap' ? (I.goalTypeOf(t.name) === 'acondicionamiento' ? (t.goalType || 'resistencia') : I.goalTypeOf(t.name)) : I.goalTypeOf(t.objective || t.name);
 const fmtDate = iso => { try { return new Date(iso).toLocaleDateString('es-AR', { weekday: 'short', day: 'numeric', month: 'short' }); } catch (e) { return iso; } };
 const fmtTime = iso => { try { return new Date(iso).toLocaleTimeString('es-AR', { hour: '2-digit', minute: '2-digit' }); } catch (e) { return ''; } };
 const fmtDur = sec => { sec = Math.max(0, Math.round(sec || 0)); const h = Math.floor(sec / 3600), m = Math.floor(sec % 3600 / 60), s = sec % 60; return h ? `${h} h ${String(m).padStart(2, '0')} min` : `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`; };
@@ -31,14 +31,16 @@ const S = {
 
 /* ---------- Catálogo ---------- */
 function exById(id, fallback) {
-  const base = S.catalog.exercises[id]; const ov = S.overrides[id];
+  const cat = S.catalog.exercises[id], hy = HY.exercises[id]; const ov = S.overrides[id];
+  const base = hy && cat ? Object.assign({}, hy, Object.fromEntries(Object.entries(cat).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)))) : cat || hy;
   if (!base && !ov) return { id, name: fallback || 'Ejercicio', muscles: [], secondary: [], equipment: [], tags: [], pending: true, missing: true };
   const e = Object.assign({ id, muscles: [], secondary: [], equipment: [], tags: [] }, base || { name: fallback }, ov || {});
   e.pending = !(e.muscles && e.muscles.length);
   return e;
 }
-const allEx = () => Object.keys(Object.assign({}, S.catalog.exercises, S.overrides)).map(id => exById(id)).filter(e => !e.missing && e.name);
-const imgOf = e => e && e.image ? '/_blob/' + encodeURIComponent(e.image) : PH;
+const allEx = () => Object.keys(Object.assign({}, HY.exercises, S.catalog.exercises, S.overrides)).map(id => exById(id)).filter(e => !e.missing && e.name);
+const imgOf = e => e && e.image ? '/_blob/' + encodeURIComponent(e.image) : e && e.img ? e.img : PH;
+const allTpls = () => HY.templates.concat(S.catalog.templates || []);
 const videoHtml = e => /^https:\/\//i.test((e && e.video) || '') ? `<a class="vlink" href="${esc(e.video)}" target="_blank" rel="noopener">Ver video</a>` : '<span class="vpend">Video pendiente</span>';
 const eqText = e => (e.equipment || []).join(' / ') || 'Sin equipo registrado';
 
@@ -158,7 +160,7 @@ const closed = new Set();
 function activeSession() { if (!S.activePtr || closed.has(S.activePtr.sessionId)) return null; return S.sessions.find(s => s._id === S.activePtr.sessionId && s.status === 'active') || null; }
 function viewHome(main) {
   const act = activeSession();
-  const tpls = S.catalog.templates || []; const goal = S.profile.goal || 'acondicionamiento';
+  const tpls = allTpls(); const goal = S.profile.goal || 'acondicionamiento';
   const rec = tpls.filter(t => tplGoal(t) === goal), rest = tpls.filter(t => tplGoal(t) !== goal);
   const tk = todayKey(); const today = agendaItems().filter(it => it.date === tk).sort((a, b) => (a.time || '').localeCompare(b.time || ''));
   const doneToday = (doneByDay()[tk] || []);
@@ -193,9 +195,9 @@ function routineCard(r) {
 }
 function tplCard(t) {
   const n = t.blocks.reduce((a, b) => a + b.items.length, 0);
-  return `<article class="card"><h3>${esc(t.name)}</h3><div class="chips"><span class="chip sig">${esc(GOALS[tplGoal(t)].split(' (')[0])}</span><span class="chip">${t.format === 'amrap' ? 'Circuito AMRAP' : 'Series por bloques'}</span>${t.level ? `<span class="chip">${esc(t.level)}</span>` : ''}<span class="chip">${t.blocks.length} bloques · ${n} ejercicios</span></div>
+  return `<article class="card"><h3>${esc(t.name)}</h3><div class="chips"><span class="chip sig">${esc(GOALS[tplGoal(t)].split(' (')[0])}</span><span class="chip">${t.format === 'amrap' ? 'Circuito AMRAP' : t.format === 'hibrido' ? 'Híbrido tipo CrossFit' : 'Series por bloques'}</span>${t.level ? `<span class="chip">${esc(t.level)}</span>` : ''}<span class="chip">${t.blocks.length} bloques · ${n} ejercicios</span></div>
   ${t.equipment && t.equipment.length ? `<p class="small mute" style="margin-top:8px">Equipo: ${esc(t.equipment.join(', '))}</p>` : ''}
-  <p class="small mute">Origen: ${esc(t.source && t.source.tab)}, filas ${esc(t.source && t.source.rows && t.source.rows.join('–'))}</p>
+  <p class="small mute">Origen: ${esc(t.source && t.source.tab)}${t.source && t.source.rows ? `, filas ${esc(t.source.rows.join('–'))}` : ''}</p>${t.objective && t.builtin ? `<p class="small">${esc(t.objective)}</p>` : ''}
   <button class="btn" data-act="use-tpl" data-id="${esc(t.id)}">Usar esta plantilla</button></article>`;
 }
 
@@ -218,7 +220,7 @@ function viewBuilder(main) {
     main.innerHTML = `<section class="band"><h1>Armar entrenamiento</h1><p>Empezá desde cero, duplicá una plantilla por objetivo o abrí una de tus rutinas.</p>
     <div class="row" style="margin-bottom:18px"><button class="btn go" data-act="new-draft">Empezar desde cero</button></div>
     ${S.routines.length ? `<h2>Mis rutinas</h2><div class="cards">${S.routines.map(routineCard).join('')}</div>` : ''}
-    <h2 style="margin-top:22px">Plantillas por objetivo</h2>${(S.catalog.templates || []).length ? `<div class="cards">${S.catalog.templates.map(tplCard).join('')}</div>` : '<p class="empty">Todavía no hay plantillas importadas.</p>'}</section>`;
+    <h2 style="margin-top:22px">Plantillas por objetivo</h2>${allTpls().length ? `<div class="cards">${allTpls().map(tplCard).join('')}</div>` : '<p class="empty">Todavía no hay plantillas importadas.</p>'}</section>`;
     return;
   }
   const d = S.draft; const r = d.id && S.routines.find(x => x.id === d.id);
@@ -310,7 +312,7 @@ function renderBlocks() {
   box.innerHTML = d.blocks.map((b, bi) => `<section class="block ${b.type}" data-block="${esc(b.id)}" aria-label="Bloque ${bi + 1}">
     <div class="bh"><span class="bnum">${bi + 1}</span><input aria-label="Nombre del bloque" data-bf="name" value="${esc(b.name)}">
       <div class="row" style="gap:4px"><button class="btn sm icon" data-act="blk-up" aria-label="Subir bloque" ${bi ? '' : 'disabled'}>↑</button><button class="btn sm icon" data-act="blk-down" aria-label="Bajar bloque" ${bi < d.blocks.length - 1 ? '' : 'disabled'}>↓</button><button class="btn sm icon" data-act="blk-del" aria-label="Quitar bloque">✕</button></div></div>
-    <div class="bcfg"><div class="seg" role="group" aria-label="Formato"><button data-act="blk-type" data-type="series" class="${b.type === 'series' ? 'on' : ''}" aria-pressed="${b.type === 'series'}">Series</button><button data-act="blk-type" data-type="amrap" class="${b.type === 'amrap' ? 'on' : ''}" aria-pressed="${b.type === 'amrap'}">AMRAP</button></div>
+    ${b.clock ? `<p class="small mute" style="margin:0 0 6px">Este bloque trae un reloj: ${esc(b.clock.name || 'intervalos')}. <button class="btn sm ghost" data-act="blk-clock" data-b="${esc(b.id)}">Ver</button></p>` : ''}<div class="bcfg"><div class="seg" role="group" aria-label="Formato"><button data-act="blk-type" data-type="series" class="${b.type === 'series' ? 'on' : ''}" aria-pressed="${b.type === 'series'}">Series</button><button data-act="blk-type" data-type="amrap" class="${b.type === 'amrap' ? 'on' : ''}" aria-pressed="${b.type === 'amrap'}">AMRAP</button></div>
       ${b.type === 'amrap' ? `<label>Tiempo límite (min)<input type="number" min="1" inputmode="numeric" data-bf="timeLimitMin" value="${b.timeLimitMin ?? ''}"></label><label>Vueltas objetivo<input type="number" min="1" inputmode="numeric" data-bf="targetRounds" value="${b.targetRounds ?? ''}"></label>` : ''}
       <label>Pausa al terminar (min)<input type="number" min="0" step="0.5" inputmode="decimal" data-bf="restAfterMin" value="${b.restAfterSec ? b.restAfterSec / 60 : ''}"></label></div>
     <div class="items" data-drop="${esc(b.id)}">${b.items.length ? b.items.map((it, ii) => {
@@ -525,7 +527,7 @@ function stepItem({ b, it }) {
     <button class="chk" data-act="set-ok" data-k="${k}" aria-pressed="${s.done}" aria-label="Serie ${k + 1} hecha">✓</button></div>`).join('');
   return `<img class="big" src="${imgOf(e)}" alt="${esc(e.name)}"><p class="small mute" style="margin:8px 0 0">${esc(b.name)}</p><h2>${esc(e.name)}</h2>
     <div class="row small">${videoHtml(e)}<span class="mute">${esc(eqText(e))}</span></div>
-    <p class="plan-line">Planificado: ${esc(planLine(b, it))}</p>${it.note ? `<p class="small mute">${esc(it.note)}</p>` : ''}
+    <p class="plan-line">Planificado: ${esc(planLine(b, it))}</p>${it.note ? `<p class="small mute">${esc(it.note)}</p>` : ''}${b.clock ? `<button class="btn sm" data-act="blk-clock" data-b="${esc(b.id)}">Reloj del bloque · ${esc(b.clock.name || 'intervalos')}</button>` : ''}
     <div class="sets">${rows}</div><button class="btn sm" style="margin-top:8px" data-act="add-set">+ Serie</button>
     <div class="status"><button class="btn ${res.status === 'done' ? 'on go' : ''}" data-act="it-status" data-s="done">Completado</button><button class="btn ${res.status === 'skipped' ? 'on' : ''}" data-act="it-status" data-s="skipped">Omitir</button></div>
     <label>Observaciones<textarea data-rnote>${esc(res.note || '')}</textarea></label>${navHtml()}`;
@@ -533,7 +535,7 @@ function stepItem({ b, it }) {
 function stepAmrap({ b }) {
   const br = S.run.blockResults[b.id] || (S.run.blockResults[b.id] = { rounds: 0, extraReps: null, note: '' });
   const t = timers[b.id] || (timers[b.id] = { left: (b.timeLimitMin || 0) * 60000, running: false, end: 0 });
-  return `<p class="small mute" style="margin:0">${esc(b.name)}</p><h2>AMRAP ${esc(b.timeLimitMin)} min</h2><p>Hacé todas las vueltas que puedas. Objetivo: <b>${esc(b.targetRounds ?? '—')} vueltas</b>.</p>
+  return `<p class="small mute" style="margin:0">${esc(b.name)}</p><h2>AMRAP ${esc(b.timeLimitMin)} min</h2><p>Hacé todas las vueltas que puedas. Objetivo: <b>${esc(b.targetRounds ?? '—')} vueltas</b>.</p>${b.clock ? `<button class="btn sm" data-act="blk-clock" data-b="${esc(b.id)}">Reloj del bloque · ${esc(b.clock.name || 'intervalos')}</button>` : ''}
     <div class="timer" id="amclock-${esc(b.id)}">${fmtDur(t.left / 1000)}</div>
     <div class="row" style="justify-content:center"><button class="btn go" data-act="am-timer">${t.running ? 'Pausar' : 'Iniciar'}</button><button class="btn" data-act="am-reset">Reiniciar</button></div>
     <div class="rounds" style="margin:16px 0"><button class="btn" data-act="round" data-d="-1" aria-label="Restar vuelta">−</button><div><div class="n" aria-live="polite">${br.rounds || 0}</div><div class="small mute">vueltas completas</div></div><button class="btn go" data-act="round" data-d="1" aria-label="Sumar vuelta">+</button></div>
@@ -643,7 +645,7 @@ function importPreview(p) {
   const nNew = keys.filter(k => !prev[k]).length; const size = JSON.stringify(p.exercises).length;
   return `<div class="notice" style="margin-top:10px"><b>Vista previa</b><dl class="kv"><dt>Pestañas</dt><dd>${esc(p.report.tabs.join(', '))}</dd><dt>Ejercicios</dt><dd>${keys.length} (${nNew} nuevos, ${keys.length - nNew} actualizados, sin duplicados)</dd><dt>Plantillas</dt><dd>${p.templates.length}</dd><dt>Pendientes de revisión</dt><dd>${p.report.pending}</dd><dt>Con video</dt><dd>${p.report.withVideo}</dd></dl>
   ${p.report.notes.length ? `<p class="small">${esc(p.report.notes.join(' '))}</p>` : ''}${size > 240000 ? '<p class="miss">El catálogo supera el tamaño de un documento.</p>' : ''}
-  <p class="small">Lo que completaste desde administración (imágenes, videos, músculos) se conserva.</p><button class="btn go" data-act="imp-save">Guardar en la base de datos</button></div>`;
+  ${keys.length ? `<p class="small">Lo que completaste desde administración (imágenes, videos, músculos) se conserva.</p><button class="btn go" data-act="imp-save">Guardar en la base de datos</button>` : '<p class="miss">Este archivo no trae la pestaña «Biblioteca de ejercicios», así que no se puede guardar: reemplazaría el catálogo por uno vacío. Usá la planilla completa (botón «Leer la planilla») o su exportación XLSX.</p>'}</div>`;
 }
 async function importSheet() {
   const msg = t => { S.adm.msg = t; const m = $('#impmsg'); if (m) m.textContent = t; };
@@ -682,6 +684,7 @@ async function importFiles(files) {
 }
 async function importSave() {
   const p = S.adm.parsed; if (!p) return;
+  if (!Object.keys(p.exercises || {}).length) { toast('No se guardó: el archivo no trae ejercicios.'); return; }
   try {
     await write(S.db.doc('catalog/sheet'), { exercises: p.exercises, report: p.report, importedAt: nowIso(), source: p.source || null });
     await write(S.db.doc('catalog/templates'), { templates: p.templates, importedAt: nowIso() });
@@ -746,7 +749,7 @@ function buildSteps(iv) {
   const out = []; const sets = Math.max(1, iv.sets || 1);
   for (let st = 1; st <= sets; st++) {
     for (let r = 1; r <= iv.rounds; r++) base.forEach(x => { if (x.s > 0) out.push({ l: x.l, s: x.s, k: x.k, round: r, set: st }); });
-    while (out.length && out[out.length - 1].k === 'rest') out.pop();
+    if (!(iv.seq && iv.seq.length)) while (out.length && out[out.length - 1].k === 'rest') out.pop();
     if (st < sets && iv.setRest > 0) out.push({ l: 'Pausa entre bloques', s: iv.setRest, k: 'rest', round: iv.rounds, set: st });
   }
   return out;
@@ -958,6 +961,7 @@ function openMethod(id) {
 }
 Object.assign(ACT_EXTRA, {
   'fl-open': b => openMethod(b.dataset.id),
+  'blk-clock': b => { const src = (S.run && S.view === 'entrenar' ? S.run.snapshot : S.draft) || {}; const bl = (src.blocks || []).find(x => x.id === b.dataset.b); if (!bl || !bl.clock) return; loadIv(bl.clock); CLK.mode = 'interval'; openClockSheet(); },
   'fl-clock': b => { const m = FL.byId(b.dataset.id); if (!m || !m.clock) return; loadIv(Object.assign({ name: m.name }, m.clock)); CLK.mode = 'interval'; if ($('#clockbox')) { closeSheet(); renderClock(); } else openClockSheet(); },
   'fl-timer': b => { const tm = CLK.tm; tm.set = +b.dataset.s; tm.left = tm.set * 1000; tm.run = false; CLK.mode = 'timer'; if ($('#clockbox')) { closeSheet(); renderClock(); } else openClockSheet(); }
 });
@@ -965,7 +969,7 @@ Object.assign(ACT_EXTRA, {
 /* ---------- Eventos ---------- */
 const ACT = {
   'new-draft': () => setDraft(emptyDraft()),
-  'use-tpl': b => { const t = S.catalog.templates.find(x => x.id === b.dataset.id); if (t) setDraft(draftFromTpl(t)); },
+  'use-tpl': b => { const t = allTpls().find(x => x.id === b.dataset.id); if (t) setDraft(draftFromTpl(t)); },
   edit: b => { const r = S.routines.find(x => x.id === b.dataset.id); if (r) setDraft(clone(r)); },
   start: b => { const r = S.routines.find(x => x.id === b.dataset.id); if (r) startSession(r); },
   resume: () => { const a = activeSession(); if (a) resume(a); },
