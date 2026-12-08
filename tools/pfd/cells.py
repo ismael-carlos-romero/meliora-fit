@@ -38,3 +38,20 @@ def cells(page):
         if l.get('uri'):
             r=l['from']; links.append({'box':cell_of(V,H,(r.x0+r.x1)/2,(r.y0+r.y1)/2),'uri':l['uri']})
     return res,imgs,links
+def cells_spans(page):
+    V,H=segs(page); out={}
+    for b in page.get_text('dict')['blocks']:
+        for ln in b.get('lines',[]):
+            for sp in ln['spans']:
+                t=sp['text'].strip()
+                if not t: continue
+                x0,y0,x1,y1=sp['bbox']; c=cell_of(V,H,x0+1.2,(y0+y1)/2)
+                out.setdefault(c,[]).append((round(y0),x0,t))
+    res=[]
+    for c,ws in out.items():
+        ws.sort(); res.append({'box':c,'text':' '.join(w[2] for w in ws)})
+    links=[]
+    for l in page.get_links():
+        if l.get('uri'):
+            r=l['from']; links.append({'box':cell_of(V,H,r.x0+1.2,(r.y0+r.y1)/2),'uri':l['uri']})
+    return res,[],links

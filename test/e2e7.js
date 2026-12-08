@@ -1,0 +1,28 @@
+const { chromium } = require('playwright');
+const assert = require('assert');
+const BASE = 'http://127.0.0.1:8765/test/index.html';
+(async () => {
+  const browser = await chromium.launch({ executablePath: '/usr/bin/google-chrome', args: ['--no-sandbox'] });
+  const ctx = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true });
+  const errors = []; const p = await ctx.newPage(); p.on('pageerror', e => errors.push(e.message));
+  const U = BASE + '?uid=u-wk';
+  await p.goto(U + '#inicio'); await p.evaluate(() => localStorage.clear()); await p.reload();
+  await p.check('#onb input[value=acondicionamiento]'); await p.fill('#onb-name', 'Isma'); await p.click('#onb button[type=submit]');
+  await p.waitForSelector('text=Plenitud Física Día 1');
+  await p.goto(U + '#agenda'); await p.waitForSelector('#wkf');
+  await p.fill('#wk-s', '2026-12-09'); await p.selectOption('#wk-n', '4'); await p.click('#wkf button[type=submit]'); await p.waitForTimeout(500);
+  const items = await p.evaluate(() => window.__meliora.S.agenda.items);
+  assert.strictEqual(items.length, 28); assert.strictEqual(items[0].date, '2026-12-07', 'empieza el lunes'); assert.strictEqual(items[0].tpl, 'pfd1');
+  assert.strictEqual(items[2].title, 'Sprint Quest'); assert.strictEqual(items[4].tpl, 'pfd5'); assert.strictEqual(items[6].title, 'Running Quest');
+  await p.click('#wkf button[type=submit]'); await p.waitForTimeout(500);
+  assert.strictEqual((await p.evaluate(() => window.__meliora.S.agenda.items)).length, 28, 'recargar no duplica');
+  console.log('· semana tipo cargada 4 semanas, sin duplicar');
+  await p.click('.cday[data-k="2026-12-07"]'); await p.waitForSelector('text=Usar plantilla');
+  await p.click('.agrid >> text=Marcar hecho'); await p.waitForTimeout(300);
+  assert.ok((await p.evaluate(() => window.__meliora.S.agenda.items.find(i => i.date === '2026-12-07').done)));
+  await p.click('.cday[data-k="2026-12-08"]'); await p.click('.agrid >> text=Usar plantilla'); await p.waitForSelector('#blocks .item');
+  assert.ok(/Empuje/.test(await p.textContent('main')));
+  console.log('· desde la agenda se abre la plantilla del día y se marca hecho');
+  console.log('ERRORES:', errors.length ? errors.join(' | ') : 'ninguno');
+  await browser.close(); if (errors.length) process.exit(1); console.log('E2E7 OK');
+})().catch(e => { console.error(e); process.exit(1); });

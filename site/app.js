@@ -2,6 +2,10 @@
 {
 'use strict';
 const I = window.MelioraImporter, M = window.MelioraMuscles, HY = window.MelioraHybrid || { exercises: {}, templates: [] };
+/* Catálogo base incluido (Biblioteca, Plantillas por objetivo, Planilla de Entrenamiento, YOGA). La base de datos lo pisa campo a campo. */
+const SEED = window.MelioraSeed || { exercises: {}, templates: [] };
+const filled = o => Object.fromEntries(Object.entries(o || {}).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)));
+const BASE = (() => { const b = {}; for (const id of new Set([...Object.keys(SEED.exercises), ...Object.keys(HY.exercises)])) { const s = SEED.exercises[id], h = HY.exercises[id]; b[id] = s && h ? Object.assign({}, s, filled(h)) : s || h; } return b; })();
 const SHEET_ID = '1sMYXmSGY8WVKQ_Fa5z4DWCGBnjYWy_YKouFMZrLoc5o';
 const SHEETS_SERVER = 'Google Sheets';
 const $ = (s, r = document) => r.querySelector(s);
@@ -31,16 +35,16 @@ const S = {
 
 /* ---------- Catálogo ---------- */
 function exById(id, fallback) {
-  const cat = S.catalog.exercises[id], hy = HY.exercises[id]; const ov = S.overrides[id];
-  const base = hy && cat ? Object.assign({}, hy, Object.fromEntries(Object.entries(cat).filter(([, v]) => v != null && v !== '' && !(Array.isArray(v) && !v.length)))) : cat || hy;
+  const cat = S.catalog.exercises[id], hy = BASE[id]; const ov = S.overrides[id];
+  const base = hy && cat ? Object.assign({}, hy, filled(cat)) : cat || hy;
   if (!base && !ov) return { id, name: fallback || 'Ejercicio', muscles: [], secondary: [], equipment: [], tags: [], pending: true, missing: true };
   const e = Object.assign({ id, muscles: [], secondary: [], equipment: [], tags: [] }, base || { name: fallback }, ov || {});
   e.pending = !(e.muscles && e.muscles.length);
   return e;
 }
-const allEx = () => Object.keys(Object.assign({}, HY.exercises, S.catalog.exercises, S.overrides)).map(id => exById(id)).filter(e => !e.missing && e.name);
+const allEx = () => Object.keys(Object.assign({}, BASE, S.catalog.exercises, S.overrides)).map(id => exById(id)).filter(e => !e.missing && e.name);
 const imgOf = e => e && e.image ? '/_blob/' + encodeURIComponent(e.image) : e && e.img ? e.img : PH;
-const allTpls = () => HY.templates.concat(S.catalog.templates || []);
+const allTpls = () => { const db = S.catalog.templates || []; const ids = new Set(db.map(t => t.id)); return HY.templates.concat(SEED.templates.filter(t => !ids.has(t.id)), db); };
 const videoHtml = e => /^https:\/\//i.test((e && e.video) || '') ? `<a class="vlink" href="${esc(e.video)}" target="_blank" rel="noopener">Ver video</a>` : '<span class="vpend">Video pendiente</span>';
 const eqText = e => (e.equipment || []).join(' / ') || 'Sin equipo registrado';
 
@@ -629,13 +633,13 @@ function viewAdmin(main) {
       <input type="file" id="impfile" accept=".xlsx,.csv" multiple aria-label="Archivo XLSX o CSV">
       <p class="small" id="impmsg" aria-live="polite">${esc(a.msg)}</p>
       ${a.parsed ? importPreview(a.parsed) : ''}</div>
-    <div class="card"><h3>Estado</h3>${rep ? `<dl class="kv"><dt>Última importación</dt><dd>${esc(fmtDate(S.catalog.importedAt))} ${esc(fmtTime(S.catalog.importedAt))}</dd><dt>Ejercicios</dt><dd>${esc(rep.exercises)}</dd><dt>Plantillas</dt><dd>${esc(rep.templates)}</dd><dt>Pendientes de revisión</dt><dd>${allEx().filter(e => e.pending).length}</dd><dt>Con enlace de video</dt><dd>${allEx().filter(e => /^https:/i.test(e.video || '')).length}</dd><dt>Con imagen</dt><dd>${allEx().filter(e => e.image).length}</dd><dt>Pestañas leídas</dt><dd>${esc((rep.tabs || []).join(', '))}</dd></dl>` : '<p class="empty">Todavía no se importó el catálogo.</p>'}
+    <div class="card"><h3>Estado</h3><p class="mute">Catálogo base incluido en la app: ${Object.keys(SEED.exercises).length} ejercicios y ${SEED.templates.length} plantillas de la planilla (sin registros personales). Una importación nueva lo complementa.</p>${rep && rep.exercises ? `<dl class="kv"><dt>Última importación</dt><dd>${esc(fmtDate(S.catalog.importedAt))} ${esc(fmtTime(S.catalog.importedAt))}</dd><dt>Ejercicios</dt><dd>${esc(rep.exercises)}</dd><dt>Plantillas</dt><dd>${esc(rep.templates)}</dd><dt>Pendientes de revisión</dt><dd>${allEx().filter(e => e.pending).length}</dd><dt>Con enlace de video</dt><dd>${allEx().filter(e => /^https:/i.test(e.video || '')).length}</dd><dt>Con imagen</dt><dd>${allEx().filter(e => e.image).length}</dd><dt>Pestañas leídas</dt><dd>${esc((rep.tabs || []).join(', '))}</dd></dl>` : '<p class="empty">La base de datos no tiene una importación propia: se usa el catálogo base.</p>'}
       <p class="small mute" style="margin-top:10px">La planilla no tiene imágenes incrustadas en las celdas: cada ejercicio usa la imagen de marcador hasta que subas una. Los enlaces de video e hipervínculos sí se recuperan.</p></div>
   </div>
   <div class="section-h"><h2>Ejercicios</h2><div class="row"><select id="af" style="width:auto"><option value="pend" ${a.f === 'pend' ? 'selected' : ''}>Pendientes de revisión</option><option value="novideo" ${a.f === 'novideo' ? 'selected' : ''}>Sin video</option><option value="noimg" ${a.f === 'noimg' ? 'selected' : ''}>Sin imagen</option><option value="all" ${a.f === 'all' ? 'selected' : ''}>Todos</option></select><input id="aq" type="search" placeholder="Buscar" style="width:auto" value="${esc(a.q)}"></div></div>
   <p class="small mute">${list.length} ejercicios</p>
   <div class="scroll"><table class="stack"><thead><tr><th>Ejercicio</th><th>Zona</th><th>Músculos</th><th>Medios</th><th>Origen</th><th></th></tr></thead><tbody>
-  ${list.slice(0, 200).map(e => `<tr><td>${esc(e.name)}${e.pending ? ' <span class="chip warn">Pendiente</span>' : ''}</td><td>${esc(e.zone || '—')}${e.zoneInferred ? ' <span class="small mute">(inferida)</span>' : ''}</td><td>${esc((e.muscles || []).join(', ') || '—')}</td><td>${/^https:/i.test(e.video || '') ? 'Video' : 'Video pendiente'} · ${e.image ? 'Imagen' : 'Marcador'}</td><td class="small">${esc((e.sources || []).slice(0, 2).map(s => `${s.tab} fila ${s.row}${s.col ? ' col ' + s.col : ''}`).join('; '))}${(e.sources || []).length > 2 ? ` y ${(e.sources.length - 2)} más` : ''}</td><td><button class="btn sm" data-act="adm-edit" data-id="${esc(e.id)}">Editar</button></td></tr>`).join('')}</tbody></table></div></section>`;
+  ${list.slice(0, 200).map(e => `<tr><td>${esc(e.name)}${e.pending ? ' <span class="chip warn">Pendiente</span>' : ''}</td><td>${esc(e.zone || '—')}${e.zoneInferred ? ' <span class="small mute">(inferida)</span>' : ''}</td><td>${esc((e.muscles || []).join(', ') || '—')}</td><td>${/^https:/i.test(e.video || '') ? 'Video' : 'Video pendiente'} · ${e.image ? 'Imagen' : 'Marcador'}</td><td class="small">${esc((e.sources || []).slice(0, 2).map(s => `${s.tab}${s.row ? ' fila ' + s.row : ''}${s.col ? ' col ' + s.col : ''}`).join('; '))}${(e.sources || []).length > 2 ? ` y ${(e.sources.length - 2)} más` : ''}</td><td><button class="btn sm" data-act="adm-edit" data-id="${esc(e.id)}">Editar</button></td></tr>`).join('')}</tbody></table></div></section>`;
   $('#af').onchange = e => { a.f = e.target.value; render(); };
   $('#aq').oninput = e => { a.q = e.target.value; clearTimeout(viewAdmin.t); viewAdmin.t = setTimeout(() => { render(); const q = $('#aq'); if (q) { q.focus(); q.setSelectionRange(q.value.length, q.value.length); } }, 300); };
   $('#impfile').onchange = e => importFiles([...e.target.files]);
@@ -694,7 +698,7 @@ async function importSave() {
 async function adminEdit(id) {
   const e = exById(id); const assets = await window.claude.use('assets');
   openSheet(`<div class="shead"><h3>${esc(e.name)}</h3><button class="btn sm" data-x="close">Cerrar</button></div>
-    <p class="small mute">Origen: ${esc((e.sources || []).map(s => `${s.tab} fila ${s.row}${s.col ? ' col ' + s.col : ''}`).join('; '))}</p>
+    <p class="small mute">Origen: ${esc((e.sources || []).map(s => `${s.tab}${s.row ? ' fila ' + s.row : ''}${s.col ? ' col ' + s.col : ''}`).join('; '))}</p>
     <form id="admf" style="display:grid;gap:10px">
     <div class="row"><img src="${imgOf(e)}" alt="" class="thumb" id="admimg"><div class="grow">${assets ? `<label>Imagen (JPG, PNG o WebP)<input type="file" id="admfile" accept="image/png,image/jpeg,image/webp,image/gif"></label>${e.image ? '<button type="button" class="btn sm" id="admrm">Quitar imagen</button>' : ''}` : '<p class="small mute">Subir imágenes requiere permiso de Editor.</p>'}</div></div>
     <label>Enlace de video (https)<input id="a-video" type="url" value="${esc(e.video || '')}" placeholder="https://youtu.be/…"></label>
@@ -917,12 +921,20 @@ const agendaItems = () => ((S.agenda && S.agenda.items) || []);
 const MONTHS = ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'];
 function doneByDay() { const m = {}; S.sessions.filter(s => s.status === 'done' && s.endedAt).forEach(s => { const k = dayKey(new Date(s.endedAt)); (m[k] = m[k] || []).push(s); }); return m; }
 function routineName(id) { const r = S.routines.find(x => x.id === id); return r ? r.name : 'Rutina eliminada'; }
-function itemTitle(it) { if (!it.method) return routineName(it.routineId); const m = FL.byId(it.method); return `${m ? m.name : it.method}${it.eq ? ` (${it.eq})` : ''}${it.routineId ? ' · ' + routineName(it.routineId) : ''}`; }
+function itemTitle(it) { if (it.tpl) { const t = allTpls().find(x => x.id === it.tpl); return t ? t.name : it.tpl; } if (it.title) return it.title; if (!it.method) return routineName(it.routineId); const m = FL.byId(it.method); return `${m ? m.name : it.method}${it.eq ? ` (${it.eq})` : ''}${it.routineId ? ' · ' + routineName(it.routineId) : ''}`; }
 function itemDone(it, dn) { return !!it.done || (!!it.routineId && (dn || []).some(s => s.routineId === it.routineId)); }
 function itemBtns(it, dn, sm) {
   const r = it.routineId && S.routines.find(x => x.id === it.routineId); const hecho = itemDone(it, dn); const z = sm ? 'sm ' : '';
-  return `${hecho ? `<span class="chip" style="color:var(--ok)">Hecho</span>` : ''}${r && !hecho ? `<button class="btn ${z}go" data-act="start" data-id="${esc(r.id)}">${sm ? 'Comenzar' : 'Comenzar sesión'}</button>` : ''}${it.method ? `<button class="btn ${z}" data-act="fl-open" data-id="${esc(it.method)}">Ver método</button>` : ''}${it.method && !it.routineId ? `<button class="btn ${z}${hecho ? 'ghost' : ''}" data-act="ag-done" data-id="${esc(it.id)}">${hecho ? 'Desmarcar' : 'Marcar hecho'}</button>` : ''}`;
+  return `${hecho ? `<span class="chip" style="color:var(--ok)">Hecho</span>` : ''}${r && !hecho ? `<button class="btn ${z}go" data-act="start" data-id="${esc(r.id)}">${sm ? 'Comenzar' : 'Comenzar sesión'}</button>` : ''}${it.method ? `<button class="btn ${z}" data-act="fl-open" data-id="${esc(it.method)}">Ver método</button>` : ''}${it.tpl && !hecho ? `<button class="btn ${z}go" data-act="use-tpl" data-id="${esc(it.tpl)}">Usar plantilla</button>` : ''}${(it.method || it.tpl || it.title) && !it.routineId ? `<button class="btn ${z}${hecho ? 'ghost' : ''}" data-act="ag-done" data-id="${esc(it.id)}">${hecho ? 'Desmarcar' : 'Marcar hecho'}</button>` : ''}`;
 }
+/* Semana tipo del «Calendario de entrenamiento 2025-2026» de la planilla. Se asigna por contenido: el «Día 3 D.C.-D.R.» del calendario es la pestaña P.F.D.4 y el «Día 4 Tracción-Empuje» es P.F.D.5. */
+const WEEK = [
+  { tpl: 'pfd1', short: 'Plenitud D. rodilla-D. cadera' }, { tpl: 'pfd2', short: 'Plenitud Empuje-Tracción' },
+  { title: 'Sprint Quest', short: 'Sprint', note: 'Velocidad: series cortas de carrera o bici' },
+  { tpl: 'pfd4', short: 'Plenitud D. cadera-D. rodilla' }, { tpl: 'pfd5', short: 'Plenitud Tracción-Empuje' },
+  { title: 'Sprint Quest', short: 'Sprint', note: 'Velocidad: series cortas de carrera o bici' },
+  { title: 'Running Quest', short: 'Running', note: 'Carrera continua a ritmo cómodo' }];
+const mondayOf = k => { const d = parseDay(k); d.setDate(d.getDate() - (d.getDay() + 6) % 7); return dayKey(d); };
 function viewAgenda(main) {
   const now = new Date(); if (!S.cal) S.cal = { y: now.getFullYear(), m: now.getMonth(), sel: todayKey() };
   const { y, m, sel } = S.cal; const first = new Date(y, m, 1); const offset = (first.getDay() + 6) % 7; const days = new Date(y, m + 1, 0).getDate();
@@ -943,6 +955,10 @@ function viewAgenda(main) {
   <div class="card"><h3>${esc(parseDay(sel).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'long' }))}</h3>
     ${selPlans.length ? selPlans.map(it => `<div class="amitem" style="grid-template-columns:minmax(0,1fr)"><div><b>${esc(it.time || 'Sin hora')} · ${esc(itemTitle(it))}</b>${it.note ? `<div class="small mute">${esc(it.note)}</div>` : ''}</div><div class="row" style="gap:4px">${itemBtns(it, selDone, 'sm')}<button class="btn sm" data-act="ag-del" data-id="${esc(it.id)}" aria-label="Quitar de la agenda">Quitar</button></div></div>`).join('') : '<p class="small mute">Nada planificado este día.</p>'}
     ${selDone.length ? `<h4>Entrenado</h4>${selDone.map(s => `<p class="small"><button class="btn sm" data-act="hist-open" data-id="${esc(s._id)}" data-go="1">Ver</button> ${esc(s.routineName)} · ${esc(fmtTime(s.startedAt))} · ${esc(fmtDur(s.durationSec))}</p>`).join('')}` : ''}
+    <h4 style="margin-top:14px">Semana tipo de tu calendario</h4>
+    <form id="wkf" style="display:grid;gap:8px"><p class="small mute">${WEEK.map((d, i) => `${'LMMJVSD'[i]}: ${esc(d.short)}`).join(' · ')}</p>
+      <div class="filters"><label>Desde el lunes<input type="date" id="wk-s" value="${esc(mondayOf(sel))}" required></label><label>Semanas<select id="wk-n"><option>4</option><option>8</option><option>12</option></select></label><label>Hora<input type="time" id="wk-t"></label></div>
+      <button class="btn" type="submit">Cargar semana tipo</button></form>
     <h4 style="margin-top:14px">Planificar</h4>
     ${S.routines.length ? `<form id="agf" style="display:grid;gap:8px"><label>Rutina<select id="ag-r">${S.routines.map(r => `<option value="${esc(r.id)}">${esc(r.name)}</option>`).join('')}</select></label>
       <div class="filters"><label>Hora<input type="time" id="ag-t"></label><label>Repetir<select id="ag-w"><option value="1">Solo este día</option><option value="4">Cada semana, 4 semanas</option><option value="8">Cada semana, 8 semanas</option><option value="12">Cada semana, 12 semanas</option></select></label></div>
@@ -950,6 +966,13 @@ function viewAgenda(main) {
   </div></div>
   <h2 style="margin-top:20px">Próximos entrenamientos</h2>
   ${upcoming.length ? `<div class="hist">${upcoming.map(it => `<div class="card hcard"><div><b>${esc(itemTitle(it))}</b><div class="small mute">${esc(parseDay(it.date).toLocaleDateString('es-AR', { weekday: 'long', day: 'numeric', month: 'short' }))}${it.time ? ' · ' + esc(it.time) : ''}${it.note ? ' · ' + esc(it.note) : ''}</div></div><button class="btn sm" data-act="cal-day" data-k="${esc(it.date)}">Ver día</button></div>`).join('')}</div>` : '<p class="empty">No tenés entrenamientos planificados.</p>'}</section>`;
+  const wf = $('#wkf'); if (wf) wf.onsubmit = async ev => {
+    ev.preventDefault(); const start = mondayOf($('#wk-s').value); const n = +$('#wk-n').value; const tm = $('#wk-t').value || ''; const base = parseDay(start); const add = [];
+    for (let w = 0; w < n; w++) WEEK.forEach((x, i) => { const d = new Date(base); d.setDate(d.getDate() + 7 * w + i); const it = { id: 'a' + gid(), date: dayKey(d), time: tm, plan: 'wk', note: `Semana ${w + 1}` }; if (x.tpl) it.tpl = x.tpl; else { it.title = x.title; it.note += ' · ' + x.note; } add.push(it); });
+    const end = dayKey(new Date(base.getTime() + n * 7 * 864e5));
+    const items = agendaItems().filter(it => !(it.plan === 'wk' && it.date >= start && it.date < end)).concat(add);
+    try { await write(userCol().doc('agenda'), { kind: 'agenda', items }); S.agenda = { items }; toast(`Semana tipo cargada: ${add.length} días`); render(); } catch (e) { }
+  };
   const f = $('#agf'); if (f) f.onsubmit = async ev => {
     ev.preventDefault(); const weeks = +$('#ag-w').value; const base = parseDay(S.cal.sel); const add = [];
     for (let w = 0; w < weeks; w++) { const d = new Date(base); d.setDate(d.getDate() + 7 * w); add.push({ id: 'a' + gid(), date: dayKey(d), time: $('#ag-t').value || '', routineId: $('#ag-r').value, note: $('#ag-n').value.trim() }); }
